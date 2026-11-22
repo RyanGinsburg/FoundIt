@@ -15,7 +15,7 @@ struct MessageView: View {
         NavigationStack{
             VStack(alignment:.leading, spacing: 20){
                 Text("Message")
-                    .font(.title)
+                    .font(.title.bold())
                     .foregroundStyle(.primary)
                     .padding(.leading,25)
                 ForEach(names, id:\.self){ names in
@@ -35,8 +35,9 @@ struct MessageView: View {
 
                 }
             }
+            .padding(.vertical,30)
             Spacer()
-            .padding(.vertical,20)
+
         }
     }
 }
