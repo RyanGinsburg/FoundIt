@@ -21,8 +21,7 @@ struct MessageView: View {
                 ForEach(names, id:\.self){ names in
                     HStack(spacing: 12){
                         Image(systemName: "person.circle.fill")
-                            .font(.system(size: 50
-                                         ))
+                            .font(.system(size: 50))
                         VStack(alignment: .leading){
                             Text(names)
                                 .font(.headline)
