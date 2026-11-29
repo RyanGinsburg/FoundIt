@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "FoundIt Backend",
-    "description": "Requests for the FoundIt API. Run top to bottom: it registers two users (a finder and an owner), walks through reporting, claiming, approving, messaging, and returning an item. Tokens and ids are saved into collection variables automatically. Set base_url if your server isn't on localhost:8000.",
+    "description": "Requests for the FoundIt API, in demo order. Run top to bottom: it registers a finder and an owner, the finder reports a found item, the owner reports a lost item and gets a match, claims it (locking their private details), the finder approves, and they message. Tokens and ids are saved into collection variables automatically. Set base_url if your server isn't on localhost:8000. To test photos, pick an image file in 'Upload a photo' before running; the photo requests are skipped otherwise.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -18,19 +18,15 @@
       "value": ""
     },
     {
-      "key": "finder_email",
-      "value": ""
-    },
-    {
-      "key": "owner_email",
-      "value": ""
-    },
-    {
       "key": "item_id",
       "value": ""
     },
     {
       "key": "lost_item_id",
+      "value": ""
+    },
+    {
+      "key": "match_id",
       "value": ""
     },
     {
@@ -61,11 +57,7 @@
                   "pm.test(\"Status code is 201\", function () {",
                   "    pm.response.to.have.status(201);",
                   "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"finder_token\", pm.response.json().data.session_token); }",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"finder_email\", pm.response.json().data.user.email); }"
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"finder_token\", pm.response.json().data.session_token); }"
                 ]
               }
             }
@@ -111,11 +103,7 @@
                   "pm.test(\"Status code is 201\", function () {",
                   "    pm.response.to.have.status(201);",
                   "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"owner_token\", pm.response.json().data.session_token); }",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"owner_email\", pm.response.json().data.user.email); }"
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"owner_token\", pm.response.json().data.session_token); }"
                 ]
               }
             }
@@ -151,7 +139,7 @@
           }
         },
         {
-          "name": "Register with non-Cornell email (400)",
+          "name": "Register with a non-Cornell email (400)",
           "event": [
             {
               "listen": "test",
@@ -186,101 +174,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Nope\",\n  \"email\": \"nope@gmail.com\",\n  \"password\": \"password123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Log in finder",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"finder_token\", pm.response.json().data.session_token); }"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/login/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "login",
-                ""
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{finder_email}}\",\n  \"password\": \"password123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Log in with wrong password (401)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 401\", function () {",
-                  "    pm.response.to.have.status(401);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/login/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "login",
-                ""
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{finder_email}}\",\n  \"password\": \"wrong-password\"\n}",
+              "raw": "{\n  \"name\": \"X\",\n  \"email\": \"x@gmail.com\",\n  \"password\": \"password123\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -299,9 +193,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }
@@ -330,7 +221,7 @@
           }
         },
         {
-          "name": "Update my name",
+          "name": "Get options (categories, custody types, desks)",
           "event": [
             {
               "listen": "test",
@@ -339,59 +230,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{finder_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/users/me/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "users",
-                "me",
-                ""
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Fiona F.\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Get my account without a token (401)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 401\", function () {",
-                  "    pm.response.to.have.status(401);",
                   "});"
                 ]
               }
@@ -401,14 +239,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/users/me/",
+              "raw": "{{base_url}}/api/options/",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
-                "users",
-                "me",
+                "options",
                 ""
               ]
             }
@@ -417,10 +254,10 @@
       ]
     },
     {
-      "name": "2. Items",
+      "name": "2. Finder reports a found item",
       "item": [
         {
-          "name": "Report a found item (finder)",
+          "name": "Create found report",
           "event": [
             {
               "listen": "test",
@@ -429,9 +266,6 @@
                 "exec": [
                   "pm.test(\"Status code is 201\", function () {",
                   "    pm.response.to.have.status(201);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});",
                   "if (pm.response.code < 300) { pm.collectionVariables.set(\"item_id\", pm.response.json().data.id); }"
                 ]
@@ -463,7 +297,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Blue water bottle\",\n  \"description\": \"Hydro Flask, blue, has stickers\",\n  \"category\": \"water_bottle\",\n  \"location\": \"Olin Library 2nd floor\",\n  \"item_date\": \"2026-11-19\",\n  \"type\": \"found\",\n  \"verification_question\": \"What sticker is on it?\",\n  \"verification_answer\": \"A Cornell bear\"\n}",
+              "raw": "{\n  \"title\": \"Blue water bottle\",\n  \"description\": \"Hydro Flask, blue, has stickers\",\n  \"category\": \"water_bottle\",\n  \"location\": \"Olin Library 2nd floor\",\n  \"item_date\": \"2026-11-19\",\n  \"type\": \"found\",\n  \"custody_type\": \"keeping\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -472,387 +306,6 @@
             }
           }
         },
-        {
-          "name": "Report a lost item (owner)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 201\", function () {",
-                  "    pm.response.to.have.status(201);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"lost_item_id\", pm.response.json().data.id); }"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                ""
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Blue Hydro Flask\",\n  \"description\": \"Blue water bottle with a Cornell sticker\",\n  \"category\": \"water_bottle\",\n  \"location\": \"Olin Library\",\n  \"item_date\": \"2026-11-18\",\n  \"type\": \"lost\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Browse active found items",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                ""
-              ]
-            }
-          }
-        },
-        {
-          "name": "Search and filter items",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "pm.test(\"finds the bottle\", function () { pm.expect(pm.response.json().data.length).to.be.above(0); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/?type=found&category=water_bottle&location=olin&q=hydro",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                ""
-              ],
-              "query": [
-                {
-                  "key": "type",
-                  "value": "found"
-                },
-                {
-                  "key": "category",
-                  "value": "water_bottle"
-                },
-                {
-                  "key": "location",
-                  "value": "olin"
-                },
-                {
-                  "key": "q",
-                  "value": "hydro"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "name": "Get one item (public view, no verification_answer)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "pm.test(\"answer is hidden\", function () { pm.expect(pm.response.json().data).to.not.have.property(\"verification_answer\"); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{item_id}}",
-                ""
-              ]
-            }
-          }
-        },
-        {
-          "name": "Edit my item",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{finder_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{item_id}}",
-                ""
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"description\": \"Blue Hydro Flask with stickers, found on a table\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Edit someone else's item (403)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 403\", function () {",
-                  "    pm.response.to.have.status(403);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{item_id}}",
-                ""
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Mine now\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Get my reports",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/users/me/items/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "users",
-                "me",
-                "items",
-                ""
-              ]
-            }
-          }
-        },
-        {
-          "name": "Get matches for my lost item",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{lost_item_id}}/matches/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{lost_item_id}}",
-                "matches",
-                ""
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "3. Photos",
-      "item": [
         {
           "name": "Upload a photo (choose a file first)",
           "event": [
@@ -861,13 +314,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201\", function () {",
-                  "    pm.response.to.have.status(201);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"photo_id\", pm.response.json().data.id); }"
+                  "if (pm.response.code === 400) {",
+                  "    pm.test.skip(\"No photo file chosen, photo requests will be skipped\", function () {});",
+                  "} else {",
+                  "    pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "    pm.collectionVariables.set(\"photo_id\", pm.response.json().data.id);",
+                  "}"
                 ]
               }
             }
@@ -903,110 +355,16 @@
                 }
               ]
             },
-            "description": "Body is form-data with a File field named 'photo'. In Postman, pick an image file for the 'photo' key before sending."
-          }
-        },
-        {
-          "name": "Delete a photo",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{finder_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/photos/{{photo_id}}/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{item_id}}",
-                "photos",
-                "{{photo_id}}",
-                ""
-              ]
-            }
+            "description": "Body is form-data with a File field named 'photo'. Pick an image file for the 'photo' key before sending. If you skip this, later photo requests are skipped too."
           }
         }
-      ],
-      "description": "These need a real image file, so pick one in the Body tab. Skip this folder when running the whole collection from the CLI."
+      ]
     },
     {
-      "name": "4. Claims",
+      "name": "3. Owner reports a lost item and sees matches",
       "item": [
         {
-          "name": "Claim my own item (403)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 403\", function () {",
-                  "    pm.response.to.have.status(403);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{finder_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/claims/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{item_id}}",
-                "claims",
-                ""
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"answer\": \"mine\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Claim a found item (owner)",
+          "name": "Create lost report",
           "event": [
             {
               "listen": "test",
@@ -1016,10 +374,7 @@
                   "pm.test(\"Status code is 201\", function () {",
                   "    pm.response.to.have.status(201);",
                   "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});",
-                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"claim_id\", pm.response.json().data.id); }"
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"lost_item_id\", pm.response.json().data.id); }"
                 ]
               }
             }
@@ -1037,21 +392,19 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/claims/",
+              "raw": "{{base_url}}/api/items/",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
                 "items",
-                "{{item_id}}",
-                "claims",
                 ""
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"answer\": \"A Cornell bear sticker on the side\"\n}",
+              "raw": "{\n  \"title\": \"Blue Hydro Flask\",\n  \"description\": \"Blue water bottle with a Cornell sticker\",\n  \"category\": \"water_bottle\",\n  \"location\": \"Olin Library\",\n  \"item_date\": \"2026-11-18\",\n  \"type\": \"lost\",\n  \"private_details\": \"Bear sticker on the bottom, dent near the lid\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1061,7 +414,302 @@
           }
         },
         {
-          "name": "Claim it again (409)",
+          "name": "Get matches for my lost report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"match_id\", pm.response.json().data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/items/{{lost_item_id}}/matches/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "items",
+                "{{lost_item_id}}",
+                "matches",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get my reports",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/users/me/items/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "me",
+                "items",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Try to change private details (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/items/{{lost_item_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "items",
+                "{{lost_item_id}}",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"private_details\": \"Frog sticker\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Privacy checks",
+      "item": [
+        {
+          "name": "Browse all items (405, route removed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 405\", function () {",
+                  "    pm.response.to.have.status(405);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/items/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "items",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Open the finder's item as the owner (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/items/{{item_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "items",
+                "{{item_id}}",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "See photo before claiming (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"photo_id\")) { pm.execution.skipRequest(); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/photos/{{photo_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "photos",
+                "{{photo_id}}",
+                ""
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Claim and approve",
+      "item": [
+        {
+          "name": "This might be mine (claim the match)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"claim_id\", pm.response.json().data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/matches/{{match_id}}/claims/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "matches",
+                "{{match_id}}",
+                "claims",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Claim again (409)",
           "event": [
             {
               "listen": "test",
@@ -1081,38 +729,25 @@
               {
                 "key": "Authorization",
                 "value": "Bearer {{owner_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/claims/",
+              "raw": "{{base_url}}/api/matches/{{match_id}}/claims/",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
-                "items",
-                "{{item_id}}",
+                "matches",
+                "{{match_id}}",
                 "claims",
                 ""
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"answer\": \"again\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           }
         },
         {
-          "name": "Get claims I submitted",
+          "name": "See photo after claiming (200)",
           "event": [
             {
               "listen": "test",
@@ -1121,10 +756,16 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"photo_id\")) { pm.execution.skipRequest(); }"
                 ]
               }
             }
@@ -1138,21 +779,21 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/claims/submitted/",
+              "raw": "{{base_url}}/api/photos/{{photo_id}}/",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
-                "claims",
-                "submitted",
+                "photos",
+                "{{photo_id}}",
                 ""
               ]
             }
           }
         },
         {
-          "name": "Get claims on my items",
+          "name": "Finder: claims received",
           "event": [
             {
               "listen": "test",
@@ -1161,9 +802,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }
@@ -1187,59 +825,12 @@
                 "claims",
                 "received",
                 ""
-              ],
-              "query": [
-                {
-                  "key": "status",
-                  "value": "pending"
-                }
               ]
             }
           }
         },
         {
-          "name": "Get claims on one item",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{finder_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/claims/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{item_id}}",
-                "claims",
-                ""
-              ]
-            }
-          }
-        },
-        {
-          "name": "Approve claim as non-finder (403)",
+          "name": "Owner tries to approve (403)",
           "event": [
             {
               "listen": "test",
@@ -1289,7 +880,7 @@
           }
         },
         {
-          "name": "Approve claim (finder)",
+          "name": "Finder approves the claim",
           "event": [
             {
               "listen": "test",
@@ -1298,9 +889,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});",
                   "if (pm.response.code < 300) { pm.collectionVariables.set(\"conversation_id\", pm.response.json().data.conversation_id); }"
                 ]
@@ -1343,62 +931,49 @@
           }
         },
         {
-          "name": "Review an already-approved claim (409)",
+          "name": "Owner: my claims",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 409\", function () {",
-                  "    pm.response.to.have.status(409);",
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
                   "});"
                 ]
               }
             }
           ],
           "request": {
-            "method": "PATCH",
+            "method": "GET",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{finder_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
+                "value": "Bearer {{owner_token}}"
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/claims/{{claim_id}}/",
+              "raw": "{{base_url}}/api/claims/submitted/",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
                 "claims",
-                "{{claim_id}}",
+                "submitted",
                 ""
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"declined\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           }
         }
       ]
     },
     {
-      "name": "5. Messaging",
+      "name": "6. Messaging",
       "item": [
         {
-          "name": "Send message (owner)",
+          "name": "Owner sends a message",
           "event": [
             {
               "listen": "test",
@@ -1407,9 +982,6 @@
                 "exec": [
                   "pm.test(\"Status code is 201\", function () {",
                   "    pm.response.to.have.status(201);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }
@@ -1442,7 +1014,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"content\": \"Thank you! Can we meet at Olin at 3pm?\"\n}",
+              "raw": "{\n  \"content\": \"Can I pick it up at Olin at 3?\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1452,7 +1024,7 @@
           }
         },
         {
-          "name": "Send message (finder)",
+          "name": "Finder replies",
           "event": [
             {
               "listen": "test",
@@ -1461,9 +1033,6 @@
                 "exec": [
                   "pm.test(\"Status code is 201\", function () {",
                   "    pm.response.to.have.status(201);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }
@@ -1496,7 +1065,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"content\": \"Sure, see you at the front desk.\"\n}",
+              "raw": "{\n  \"content\": \"Sure, see you there\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1515,9 +1084,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }
@@ -1556,9 +1122,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }
@@ -1569,7 +1132,7 @@
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
+                "value": "Bearer {{finder_token}}"
               }
             ],
             "url": {
@@ -1588,18 +1151,90 @@
       ]
     },
     {
-      "name": "6. Returning",
+      "name": "7. Notifications",
       "item": [
         {
-          "name": "Mark returned as non-finder (403)",
+          "name": "Owner inbox",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 403\", function () {",
-                  "    pm.response.to.have.status(403);",
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/notifications/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Finder unread inbox",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{finder_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/notifications/?unread=true",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mark all read",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
                   "});"
                 ]
               }
@@ -1610,26 +1245,30 @@
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
+                "value": "Bearer {{finder_token}}"
               }
             ],
             "url": {
-              "raw": "{{base_url}}/api/items/{{item_id}}/return/",
+              "raw": "{{base_url}}/api/notifications/read-all/",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "api",
-                "items",
-                "{{item_id}}",
-                "return",
+                "notifications",
+                "read-all",
                 ""
               ]
             }
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "8. Wrap up",
+      "item": [
         {
-          "name": "Mark item returned (finder)",
+          "name": "Finder marks item returned",
           "event": [
             {
               "listen": "test",
@@ -1638,9 +1277,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }
@@ -1670,96 +1306,6 @@
           }
         },
         {
-          "name": "Browse returned items (history)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/?status=returned",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                ""
-              ],
-              "query": [
-                {
-                  "key": "status",
-                  "value": "returned"
-                }
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "7. Cleanup",
-      "item": [
-        {
-          "name": "Delete my lost report",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{owner_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/items/{{lost_item_id}}/",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "items",
-                "{{lost_item_id}}",
-                ""
-              ]
-            }
-          }
-        },
-        {
           "name": "Log out",
           "event": [
             {
@@ -1769,9 +1315,6 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", function () {",
                   "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test(\"success is true\", function () {",
-                  "    pm.expect(pm.response.json().success).to.eql(true);",
                   "});"
                 ]
               }

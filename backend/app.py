@@ -7,8 +7,8 @@ import uuid
 from flask import Flask, jsonify, request, send_from_directory #type: ignore
 from werkzeug.security import check_password_hash, generate_password_hash #type: ignore
 
-from db import CATEGORIES, ITEM_TYPES, db, utc_now
-from db import Claim, Conversation, Item, ItemPhoto, Message, User
+from db import CATEGORIES, CUSTODY_TYPES, DESK_LOCATIONS, ITEM_TYPES, db, utc_now
+from db import Claim, Conversation, Item, ItemPhoto, Match, Message, Notification, User
 import matching
 
 # define db filename (an environment variable lets the tests use a separate database)
@@ -30,6 +30,12 @@ ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "heic", "webp"}
 MAX_PHOTOS_PER_ITEM = 5
 
 SESSION_LENGTH = datetime.timedelta(days=7)
+
+# App settings, NOT official Cornell policy. Change them with environment variables.
+# Reports older than this are no longer used for matching.
+LISTING_RETENTION = datetime.timedelta(days=int(os.environ.get("LISTING_RETENTION_DAYS", 90)))
+# A finder who is keeping an item gets a reminder after this long.
+KEEPING_REMINDER = datetime.timedelta(days=int(os.environ.get("KEEPING_REMINDER_DAYS", 7)))
 
 # initialize app
 db.init_app(app)
@@ -121,6 +127,95 @@ def delete_photo_file(filename):
         os.remove(path)
 
 
+def check_custody(custody_type, desk_location):
+    """
+    Returns an error message if the custody fields are invalid, otherwise None.
+    """
+    if custody_type not in CUSTODY_TYPES:
+        return f"custody_type must be one of: {', '.join(CUSTODY_TYPES)}"
+    if custody_type == "desk" and desk_location not in DESK_LOCATIONS:
+        return f"desk_location must be one of: {', '.join(DESK_LOCATIONS)}"
+    return None
+
+
+def notify(user, notification_type, text, item=None, claim=None):
+    """
+    Adds a notification to a user's inbox. The caller commits.
+    """
+    notification = Notification(user=user, type=notification_type, text=text, item=item, claim=claim)
+    db.session.add(notification)
+
+
+def create_matches(item):
+    """
+    Compares a lost or found report against active reports of the other type
+    and saves any new possible matches. The owner of the lost report gets one
+    notification per new match. Runs whenever a report is created or edited.
+    """
+    if item.status != "active":
+        return
+
+    if item.type == "lost":
+        other_type = "found"
+        limit = matching.MAX_MATCHES
+    else:
+        other_type = "lost"
+        # A new found item can be a match for any number of owners
+        limit = None
+
+    candidates = Item.query.filter(
+        Item.type == other_type,
+        Item.status == "active",
+        Item.user_id != item.user_id,
+        Item.created_at >= utc_now() - LISTING_RETENTION,
+    ).all()
+
+    for candidate, result in matching.find_matches(item, candidates, limit=limit):
+        if item.type == "lost":
+            lost_item, found_item = item, candidate
+        else:
+            lost_item, found_item = candidate, item
+
+        existing = Match.query.filter_by(lost_item_id=lost_item.id, found_item_id=found_item.id).first()
+        if existing is not None:
+            # Already matched (and already notified). Just refresh the score.
+            existing.score = result["score"]
+            continue
+
+        db.session.add(Match(lost_item=lost_item, found_item=found_item, score=result["score"]))
+        notify(
+            lost_item.user,
+            "new_match",
+            f"New possible match for your lost report \"{lost_item.title}\"",
+            item=lost_item,
+        )
+    db.session.commit()
+
+
+def send_keeping_reminders(user):
+    """
+    Reminds a finder about found items they've been holding for a while.
+    Called when they load their notifications, so no background job is needed.
+    """
+    for item in user.items:
+        if (
+            item.type == "found"
+            and item.custody_type == "keeping"
+            and item.status == "active"
+            and not item.reminder_sent
+            and item.created_at <= utc_now() - KEEPING_REMINDER
+        ):
+            notify(
+                user,
+                "keeping_reminder",
+                f"You're still holding \"{item.title}\". If no one has claimed it, consider "
+                "dropping it off at a lost-and-found desk and updating the report.",
+                item=item,
+            )
+            item.reminder_sent = True
+    db.session.commit()
+
+
 # Return JSON (instead of Flask's default HTML pages) for common errors
 @app.errorhandler(404)
 def not_found(error):
@@ -135,6 +230,24 @@ def method_not_allowed(error):
 @app.errorhandler(413)
 def file_too_large(error):
     return failure_response("File is too large (max 5 MB)", 413)
+
+
+# -- OPTIONS ROUTE ---------------------------------------------------------
+
+
+@app.route("/api/options/", methods=["GET"])
+def get_options():
+    """
+    Endpoint for the allowed categories, custody types, and desk locations,
+    so the app can build its pickers.
+    """
+    return success_response(
+        {
+            "categories": CATEGORIES,
+            "custody_types": CUSTODY_TYPES,
+            "desk_locations": DESK_LOCATIONS,
+        }
+    )
 
 
 # -- USER ROUTES -----------------------------------------------------------
@@ -246,6 +359,7 @@ def update_me():
 def get_my_items():
     """
     Endpoint for getting the logged-in user's own reports, including returned ones.
+    This is the only way to list items: there is no route for browsing other people's.
     Optional query parameters: ?type=lost|found and ?status=active|returned
     """
     user = get_current_user()
@@ -261,72 +375,19 @@ def get_my_items():
         query = query.filter_by(status=status)
 
     items = query.order_by(Item.created_at.desc()).all()
-    return success_response([item.serialize(include_private=True) for item in items])
+    return success_response([item.serialize() for item in items])
 
 
 # -- ITEM ROUTES -----------------------------------------------------------
-
-
-@app.route("/api/items/", methods=["GET"])
-def get_items():
-    """
-    Endpoint for browsing items. By default returns active found items, newest first.
-    Optional query parameters:
-        type=found|lost, status=active|returned, category=keys,
-        location=olin (partial match), q=blue bottle (keyword search)
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    item_type = request.args.get("type", "found")
-    status = request.args.get("status", "active")
-    if item_type not in ITEM_TYPES:
-        return failure_response("type must be 'lost' or 'found'", 400)
-    if status not in ["active", "returned"]:
-        return failure_response("status must be 'active' or 'returned'", 400)
-
-    query = Item.query.filter_by(type=item_type, status=status)
-
-    category = request.args.get("category")
-    if category is not None:
-        query = query.filter_by(category=category)
-
-    location = request.args.get("location")
-    if location is not None:
-        query = query.filter(Item.location.ilike(f"%{location}%"))
-
-    # Every keyword has to appear in the title or the description
-    search = request.args.get("q")
-    if search is not None:
-        for word in search.split():
-            query = query.filter(
-                db.or_(Item.title.ilike(f"%{word}%"), Item.description.ilike(f"%{word}%"))
-            )
-
-    items = query.order_by(Item.created_at.desc()).all()
-    return success_response([item.serialize(include_private=item.user_id == user.id) for item in items])
-
-
-@app.route("/api/items/<int:item_id>/", methods=["GET"])
-def get_item(item_id):
-    """
-    Endpoint for getting one item by id.
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    item = Item.query.filter_by(id=item_id).first()
-    if item is None:
-        return failure_response("Item not found")
-    return success_response(item.serialize(include_private=item.user_id == user.id))
 
 
 @app.route("/api/items/", methods=["POST"])
 def create_item():
     """
     Endpoint for reporting a lost or found item.
+    Lost reports need private_details. Found reports need custody_type
+    (and desk_location when custody_type is "desk").
+    Matching runs right away, in both directions.
     """
     user = get_current_user()
     if user is None:
@@ -365,21 +426,54 @@ def create_item():
         type=item_type,
         status="active",
     )
-    # Verification questions only make sense for found items
-    if item_type == "found":
-        item.verification_question = clean_text(body.get("verification_question"))
-        item.verification_answer = clean_text(body.get("verification_answer"))
+
+    if item_type == "lost":
+        private_details = clean_text(body.get("private_details"))
+        if private_details is None:
+            return failure_response(
+                "Lost reports need private_details (something only the owner would know)", 400
+            )
+        item.private_details = private_details
+    else:
+        custody_type = body.get("custody_type")
+        desk_location = body.get("desk_location")
+        error = check_custody(custody_type, desk_location)
+        if error is not None:
+            return failure_response(error, 400)
+        item.custody_type = custody_type
+        if custody_type == "desk":
+            item.desk_location = desk_location
 
     db.session.add(item)
     db.session.commit()
-    return success_response(item.serialize(include_private=True), 201)
+    create_matches(item)
+    return success_response(item.serialize(), 201)
+
+
+@app.route("/api/items/<int:item_id>/", methods=["GET"])
+def get_item(item_id):
+    """
+    Endpoint for getting one of your own items by id.
+    (A claimant sees a found item through their claim instead.)
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    item = Item.query.filter_by(id=item_id).first()
+    if item is None:
+        return failure_response("Item not found")
+    if item.user_id != user.id:
+        return failure_response("You can only view your own items", 403)
+    return success_response(item.serialize())
 
 
 @app.route("/api/items/<int:item_id>/", methods=["PATCH"])
 def update_item(item_id):
     """
     Endpoint for editing your own active report. Send only the fields to change.
-    Type and status can't be changed here (use the return route for status).
+    private_details can never be changed. Type and status can't be changed here
+    (use the return route for status). Custody can only change before anyone claims the item.
     """
     user = get_current_user()
     if user is None:
@@ -396,6 +490,9 @@ def update_item(item_id):
     body = get_body()
     if body is None:
         return failure_response("Invalid JSON body", 400)
+
+    if "private_details" in body:
+        return failure_response("private_details can't be changed after the report is submitted", 400)
 
     if "title" in body:
         if clean_text(body["title"]) is None:
@@ -418,22 +515,32 @@ def update_item(item_id):
         if item_date is None:
             return failure_response("item_date must look like YYYY-MM-DD", 400)
         item.item_date = item_date
-    # Sending an empty string or null clears these optional fields
-    if item.type == "found":
-        if "verification_question" in body:
-            item.verification_question = clean_text(body["verification_question"])
-        if "verification_answer" in body:
-            item.verification_answer = clean_text(body["verification_answer"])
+
+    # e.g. the finder was keeping it, then dropped it off at Barton Hall
+    if item.type == "found" and ("custody_type" in body or "desk_location" in body):
+        for claim in item.claims:
+            if claim.status in ["pending", "approved", "self_pickup"]:
+                return failure_response("Custody can't change after someone has claimed this item", 409)
+        custody_type = body.get("custody_type", item.custody_type)
+        desk_location = body.get("desk_location", item.desk_location)
+        error = check_custody(custody_type, desk_location)
+        if error is not None:
+            return failure_response(error, 400)
+        item.custody_type = custody_type
+        item.desk_location = desk_location if custody_type == "desk" else None
 
     db.session.commit()
-    return success_response(item.serialize(include_private=True))
+    # The edit may create new matches (existing ones are never duplicated)
+    create_matches(item)
+    return success_response(item.serialize())
 
 
 @app.route("/api/items/<int:item_id>/", methods=["DELETE"])
 def delete_item(item_id):
     """
-    Endpoint for deleting your own report. Its photos, claims,
-    conversations, and messages are deleted too.
+    Endpoint for deleting your own report. Its photos, matches, claims,
+    conversations, and messages are deleted too. Deleting a lost report
+    does NOT delete claims made from it (their locked snapshot stays).
     """
     user = get_current_user()
     if user is None:
@@ -445,7 +552,7 @@ def delete_item(item_id):
     if item.user_id != user.id:
         return failure_response("You can only delete your own items", 403)
 
-    data = item.serialize(include_private=True)
+    data = item.serialize()
     filenames = [photo.filename for photo in item.photos]
     db.session.delete(item)
     db.session.commit()
@@ -458,7 +565,8 @@ def delete_item(item_id):
 def mark_item_returned(item_id):
     """
     Endpoint for marking your item as returned to its owner (or recovered,
-    for a lost report). Returned items stop showing up when browsing.
+    for a lost report). Returned items stop being matched, and anyone with
+    an open claim on a returned found item is notified.
     """
     user = get_current_user()
     if user is None:
@@ -474,15 +582,27 @@ def mark_item_returned(item_id):
 
     item.status = "returned"
     item.returned_at = utc_now()
+    for claim in item.claims:
+        if claim.status in ["pending", "approved", "self_pickup"]:
+            notify(
+                claim.claimant,
+                "item_returned",
+                f"The found item \"{item.title}\" has been marked as returned.",
+                claim=claim,
+            )
     db.session.commit()
-    return success_response(item.serialize(include_private=True))
+    return success_response(item.serialize())
+
+
+# -- MATCH ROUTES ----------------------------------------------------------
 
 
 @app.route("/api/items/<int:item_id>/matches/", methods=["GET"])
 def get_item_matches(item_id):
     """
-    Endpoint for finding possible matches for your report.
-    A lost report is compared against active found reports, and vice versa.
+    Endpoint for the owner of a lost report to see its possible matches,
+    best first. Each match is a text-only preview: no description, no photos.
+    Finders don't get matches, since that would show them other people's lost reports.
     """
     user = get_current_user()
     if user is None:
@@ -493,27 +613,224 @@ def get_item_matches(item_id):
         return failure_response("Item not found")
     if item.user_id != user.id:
         return failure_response("You can only see matches for your own items", 403)
+    if item.type != "lost":
+        return failure_response("Matches are only shown for lost reports", 400)
 
-    if item.type == "lost":
-        other_type = "found"
+    matches = []
+    for match in item.lost_matches:
+        if match.found_item.status == "active":
+            matches.append(match)
+    matches.sort(key=lambda match: match.score, reverse=True)
+    return success_response([match.serialize() for match in matches])
+
+
+# -- CLAIM ROUTES ----------------------------------------------------------
+
+
+@app.route("/api/matches/<int:match_id>/claims/", methods=["POST"])
+def create_claim(match_id):
+    """
+    Endpoint for "This might be mine". Creates a claim on the matched found item
+    with a LOCKED copy of the lost report's private details and submission time.
+    No request body is needed. After this succeeds, the owner can see the
+    found item's description and photos.
+
+    Custody "keeping": status is "pending" until the finder reviews it.
+    Custody "desk" or "left": status is "self_pickup" (no finder review).
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    match = Match.query.filter_by(id=match_id).first()
+    if match is None:
+        return failure_response("Match not found")
+    lost_item = match.lost_item
+    found_item = match.found_item
+    if lost_item.user_id != user.id:
+        return failure_response("You can only claim from your own matches", 403)
+    if lost_item.status != "active":
+        return failure_response("Your lost report is already marked as recovered", 409)
+    if found_item.status != "active":
+        return failure_response("This item has already been returned", 409)
+    if found_item.user_id == user.id:
+        return failure_response("You can't claim your own item", 403)
+    if Claim.query.filter_by(item_id=found_item.id, claimant_id=user.id).first() is not None:
+        return failure_response("You already claimed this item", 409)
+    if found_item.custody_type == "keeping" and found_item.approved_claim() is not None:
+        return failure_response("The finder already approved another claim for this item", 409)
+
+    if found_item.custody_type == "keeping":
+        status = "pending"
     else:
-        other_type = "lost"
-    candidates = Item.query.filter(
-        Item.type == other_type,
-        Item.status == "active",
-        Item.user_id != user.id,
-    ).all()
+        status = "self_pickup"
 
-    results = []
-    for candidate, result in matching.find_matches(item, candidates):
-        results.append(
-            {
-                "item": candidate.serialize(),
-                "score": result["score"],
-                "breakdown": result["breakdown"],
-            }
+    claim = Claim(
+        item=found_item,
+        claimant=user,
+        lost_item=lost_item,
+        ownership_details=lost_item.private_details,
+        lost_report_submitted_at=lost_item.created_at,
+        status=status,
+    )
+    db.session.add(claim)
+    notify(
+        found_item.user,
+        "claim_received",
+        f"Someone claimed the item you found: \"{found_item.title}\"",
+        item=found_item,
+        claim=claim,
+    )
+    db.session.commit()
+    return success_response(claim.serialize(user), 201)
+
+
+@app.route("/api/claims/<int:claim_id>/", methods=["GET"])
+def get_claim(claim_id):
+    """
+    Endpoint for getting one claim. Only the claimant and the finder can see it.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    claim = Claim.query.filter_by(id=claim_id).first()
+    if claim is None:
+        return failure_response("Claim not found")
+    if user.id != claim.claimant_id and user.id != claim.item.user_id:
+        return failure_response("You can't view this claim", 403)
+    return success_response(claim.serialize(user))
+
+
+@app.route("/api/items/<int:item_id>/claims/", methods=["GET"])
+def get_item_claims(item_id):
+    """
+    Endpoint for the finder to see every claim on one of their items.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    item = Item.query.filter_by(id=item_id).first()
+    if item is None:
+        return failure_response("Item not found")
+    if item.user_id != user.id:
+        return failure_response("Only the finder can see claims on this item", 403)
+
+    return success_response([claim.serialize(user) for claim in item.claims])
+
+
+@app.route("/api/claims/submitted/", methods=["GET"])
+def get_submitted_claims():
+    """
+    Endpoint for getting the claims the logged-in user has made.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    claims = Claim.query.filter_by(claimant_id=user.id).order_by(Claim.created_at.desc()).all()
+    return success_response([claim.serialize(user) for claim in claims])
+
+
+@app.route("/api/claims/received/", methods=["GET"])
+def get_received_claims():
+    """
+    Endpoint for getting claims other people made on the logged-in user's found items.
+    Optional query parameter: ?status=pending|approved|declined|self_pickup|withdrawn
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    status = request.args.get("status")
+    claims = []
+    for item in user.items:
+        for claim in item.claims:
+            if status is None or claim.status == status:
+                claims.append(claim)
+    claims.sort(key=lambda claim: claim.created_at, reverse=True)
+    return success_response([claim.serialize(user) for claim in claims])
+
+
+@app.route("/api/claims/<int:claim_id>/", methods=["PATCH"])
+def review_claim(claim_id):
+    """
+    Endpoint for the finder to approve or decline a pending claim on an item
+    they are keeping. Approving a claim opens a conversation between the
+    finder and the claimant.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    body = get_body()
+    if body is None:
+        return failure_response("Invalid JSON body", 400)
+    new_status = body.get("status")
+    if new_status not in ["approved", "declined"]:
+        return failure_response("status must be 'approved' or 'declined'", 400)
+
+    claim = Claim.query.filter_by(id=claim_id).first()
+    if claim is None:
+        return failure_response("Claim not found")
+    item = claim.item
+    if item.user_id != user.id:
+        return failure_response("Only the finder can review this claim", 403)
+    if item.custody_type != "keeping":
+        return failure_response(
+            "Only claims on items the finder is keeping are reviewed in the app", 400
         )
-    return success_response(results)
+    if claim.status != "pending":
+        return failure_response(f"This claim was already {claim.status}", 409)
+
+    if new_status == "approved":
+        if item.status != "active":
+            return failure_response("This item has already been returned", 409)
+        if item.approved_claim() is not None:
+            return failure_response("Another claim on this item is already approved", 409)
+        db.session.add(Conversation(claim=claim))
+        notify(
+            claim.claimant,
+            "claim_approved",
+            f"Your claim on \"{item.title}\" was approved. You can now message the finder.",
+            claim=claim,
+        )
+    else:
+        notify(
+            claim.claimant,
+            "claim_declined",
+            f"Your claim on \"{item.title}\" was declined.",
+            claim=claim,
+        )
+
+    claim.status = new_status
+    db.session.commit()
+    return success_response(claim.serialize(user))
+
+
+@app.route("/api/claims/<int:claim_id>/", methods=["DELETE"])
+def withdraw_claim(claim_id):
+    """
+    Endpoint for a claimant to take back their own claim. The claim is kept
+    with status "withdrawn" (not deleted), so the same person can't claim
+    the item again with different details.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    claim = Claim.query.filter_by(id=claim_id).first()
+    if claim is None:
+        return failure_response("Claim not found")
+    if claim.claimant_id != user.id:
+        return failure_response("You can only withdraw your own claims", 403)
+    if claim.status not in ["pending", "self_pickup"]:
+        return failure_response(f"A claim that was {claim.status} can't be withdrawn", 409)
+
+    claim.status = "withdrawn"
+    db.session.commit()
+    return success_response(claim.serialize(user))
 
 
 # -- PHOTO ROUTES ----------------------------------------------------------
@@ -546,7 +863,6 @@ def upload_photo(item_id):
         return failure_response("Photo must be jpg, jpeg, png, heic, or webp", 400)
 
     # Save under a random name so users can't overwrite each other's files
-    # or guess file paths
     filename = f"{uuid.uuid4().hex}.{extension}"
     photo.save(os.path.join(UPLOAD_FOLDER, filename))
 
@@ -554,6 +870,24 @@ def upload_photo(item_id):
     db.session.add(item_photo)
     db.session.commit()
     return success_response(item_photo.serialize(), 201)
+
+
+@app.route("/api/photos/<int:photo_id>/", methods=["GET"])
+def get_photo(photo_id):
+    """
+    Endpoint for loading a photo's image file. Requires login. Only the person
+    who posted the item, or someone who has claimed it, can see it.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    photo = ItemPhoto.query.filter_by(id=photo_id).first()
+    if photo is None:
+        return failure_response("Photo not found")
+    if not photo.item.can_view_photos(user):
+        return failure_response("Claim this item before viewing its photos", 403)
+    return send_from_directory(UPLOAD_FOLDER, photo.filename)
 
 
 @app.route("/api/items/<int:item_id>/photos/<int:photo_id>/", methods=["DELETE"])
@@ -579,170 +913,6 @@ def delete_photo(item_id, photo_id):
     return success_response(data)
 
 
-@app.route("/uploads/<path:filename>", methods=["GET"])
-def get_uploaded_photo(filename):
-    """
-    Serves a photo file. No login needed, so SwiftUI's AsyncImage can load it
-    directly. Filenames are random, so they can't be guessed.
-    """
-    return send_from_directory(UPLOAD_FOLDER, filename)
-
-
-# -- CLAIM ROUTES ----------------------------------------------------------
-
-
-@app.route("/api/items/<int:item_id>/claims/", methods=["POST"])
-def create_claim(item_id):
-    """
-    Endpoint for claiming a found item. The claim starts as "pending"
-    until the finder approves or declines it.
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    item = Item.query.filter_by(id=item_id).first()
-    if item is None:
-        return failure_response("Item not found")
-    if item.type != "found":
-        return failure_response("You can only claim found items", 400)
-    if item.user_id == user.id:
-        return failure_response("You can't claim your own item", 403)
-    if item.status != "active":
-        return failure_response("This item has already been returned", 409)
-    if item.approved_claim() is not None:
-        return failure_response("The finder already approved another claim for this item", 409)
-
-    existing = Claim.query.filter_by(item_id=item.id, claimant_id=user.id, status="pending").first()
-    if existing is not None:
-        return failure_response("You already have a pending claim on this item", 409)
-
-    body = get_body()
-    if body is None:
-        return failure_response("Invalid JSON body", 400)
-    answer = clean_text(body.get("answer"))
-    if answer is None:
-        return failure_response("Missing answer", 400)
-
-    claim = Claim(item_id=item.id, claimant_id=user.id, answer=answer, status="pending")
-    db.session.add(claim)
-    db.session.commit()
-    return success_response(claim.serialize(), 201)
-
-
-@app.route("/api/items/<int:item_id>/claims/", methods=["GET"])
-def get_item_claims(item_id):
-    """
-    Endpoint for the finder to see every claim on one of their items.
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    item = Item.query.filter_by(id=item_id).first()
-    if item is None:
-        return failure_response("Item not found")
-    if item.user_id != user.id:
-        return failure_response("Only the finder can see claims on this item", 403)
-
-    return success_response([claim.serialize() for claim in item.claims])
-
-
-@app.route("/api/claims/submitted/", methods=["GET"])
-def get_submitted_claims():
-    """
-    Endpoint for getting the claims the logged-in user has made.
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    claims = Claim.query.filter_by(claimant_id=user.id).order_by(Claim.created_at.desc()).all()
-    return success_response([claim.serialize() for claim in claims])
-
-
-@app.route("/api/claims/received/", methods=["GET"])
-def get_received_claims():
-    """
-    Endpoint for getting claims other people made on the logged-in user's items.
-    Optional query parameter: ?status=pending|approved|declined
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    status = request.args.get("status")
-    claims = []
-    for item in user.items:
-        for claim in item.claims:
-            if status is None or claim.status == status:
-                claims.append(claim)
-    claims.sort(key=lambda claim: claim.created_at, reverse=True)
-    return success_response([claim.serialize() for claim in claims])
-
-
-@app.route("/api/claims/<int:claim_id>/", methods=["PATCH"])
-def review_claim(claim_id):
-    """
-    Endpoint for the finder to approve or decline a pending claim.
-    Approving a claim opens a conversation between the finder and the claimant.
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    body = get_body()
-    if body is None:
-        return failure_response("Invalid JSON body", 400)
-    new_status = body.get("status")
-    if new_status not in ["approved", "declined"]:
-        return failure_response("status must be 'approved' or 'declined'", 400)
-
-    claim = Claim.query.filter_by(id=claim_id).first()
-    if claim is None:
-        return failure_response("Claim not found")
-    item = claim.item
-    if item.user_id != user.id:
-        return failure_response("Only the finder can review this claim", 403)
-    if claim.status != "pending":
-        return failure_response(f"This claim was already {claim.status}", 409)
-
-    if new_status == "approved":
-        if item.status != "active":
-            return failure_response("This item has already been returned", 409)
-        if item.approved_claim() is not None:
-            return failure_response("Another claim on this item is already approved", 409)
-        conversation = Conversation(claim_id=claim.id)
-        db.session.add(conversation)
-
-    claim.status = new_status
-    db.session.commit()
-    return success_response(claim.serialize())
-
-
-@app.route("/api/claims/<int:claim_id>/", methods=["DELETE"])
-def withdraw_claim(claim_id):
-    """
-    Endpoint for a claimant to take back their own pending claim.
-    """
-    user = get_current_user()
-    if user is None:
-        return failure_response("Unauthorized", 401)
-
-    claim = Claim.query.filter_by(id=claim_id).first()
-    if claim is None:
-        return failure_response("Claim not found")
-    if claim.claimant_id != user.id:
-        return failure_response("You can only withdraw your own claims", 403)
-    if claim.status != "pending":
-        return failure_response("Only pending claims can be withdrawn", 409)
-
-    data = claim.serialize()
-    db.session.delete(claim)
-    db.session.commit()
-    return success_response(data)
-
-
 # -- MESSAGING ROUTES ------------------------------------------------------
 
 
@@ -750,7 +920,7 @@ def withdraw_claim(claim_id):
 def get_conversations():
     """
     Endpoint for getting the logged-in user's conversations, most recent first.
-    A user is in a conversation if they found the item or their claim was approved.
+    Conversations only exist for approved claims on items the finder is keeping.
     """
     user = get_current_user()
     if user is None:
@@ -799,7 +969,8 @@ def get_messages(conversation_id):
 @app.route("/api/conversations/<int:conversation_id>/messages/", methods=["POST"])
 def send_message(conversation_id):
     """
-    Endpoint for sending a message in a conversation.
+    Endpoint for sending a message in a conversation. The other person gets
+    a notification, unless they already have an unread one for this conversation.
     """
     user = get_current_user()
     if user is None:
@@ -822,8 +993,71 @@ def send_message(conversation_id):
 
     message = Message(conversation_id=conversation.id, sender_id=user.id, content=content)
     db.session.add(message)
+
+    other = conversation.other_person(user)
+    unread = Notification.query.filter_by(
+        user_id=other.id, type="new_message", claim_id=conversation.claim_id, read=False
+    ).first()
+    if unread is None:
+        notify(other, "new_message", f"New message from {user.name}", claim=conversation.claim)
+
     db.session.commit()
     return success_response(message.serialize(), 201)
+
+
+# -- NOTIFICATION ROUTES ---------------------------------------------------
+
+
+@app.route("/api/notifications/", methods=["GET"])
+def get_notifications():
+    """
+    Endpoint for getting the logged-in user's inbox, newest first.
+    Optional query parameter: ?unread=true to only get unread ones.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    send_keeping_reminders(user)
+
+    query = Notification.query.filter_by(user_id=user.id)
+    if request.args.get("unread") == "true":
+        query = query.filter_by(read=False)
+    notifications = query.order_by(Notification.id.desc()).all()
+    return success_response([n.serialize() for n in notifications])
+
+
+@app.route("/api/notifications/<int:notification_id>/read/", methods=["POST"])
+def read_notification(notification_id):
+    """
+    Endpoint for marking one of your notifications as read.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    notification = Notification.query.filter_by(id=notification_id).first()
+    if notification is None or notification.user_id != user.id:
+        return failure_response("Notification not found")
+
+    notification.read = True
+    db.session.commit()
+    return success_response(notification.serialize())
+
+
+@app.route("/api/notifications/read-all/", methods=["POST"])
+def read_all_notifications():
+    """
+    Endpoint for marking all of your notifications as read.
+    """
+    user = get_current_user()
+    if user is None:
+        return failure_response("Unauthorized", 401)
+
+    for notification in user.notifications:
+        notification.read = True
+    db.session.commit()
+    return success_response({"message": "All notifications marked as read"})
 
 
 if __name__ == "__main__":
