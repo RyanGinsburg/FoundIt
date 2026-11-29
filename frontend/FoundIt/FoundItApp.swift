@@ -9,9 +9,19 @@ import SwiftUI
 
 @main
 struct FoundItApp: App {
+    @State private var auth = AuthManager()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            Group {
+                if auth.isLoggedIn {
+                    DemoTabView()
+                } else {
+                    LoginView()
+                }
+            }
+            .animation(.default, value: auth.isLoggedIn)
+            .environment(auth)
         }
     }
 }
