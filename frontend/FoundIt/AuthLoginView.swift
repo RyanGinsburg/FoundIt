@@ -30,6 +30,7 @@ struct LoginView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
             }
+            .ignoresSafeArea(edges: .bottom)
         }
         .onAppear { email = auth.rememberedEmail }
     }

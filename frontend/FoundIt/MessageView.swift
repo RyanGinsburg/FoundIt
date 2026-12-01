@@ -17,29 +17,50 @@ struct MessageView: View {
                 Text("Message")
                     .font(.title.bold())
                     .foregroundStyle(.primary)
-                    .padding(.leading,25)
+                    .padding()
                 ForEach(names, id:\.self){ names in
                     HStack(spacing: 12){
                         Image(systemName: "person.circle.fill")
                             .font(.system(size: 50))
+                            .foregroundStyle(Theme.primary)
                         VStack(alignment: .leading){
                             Text(names)
                                 .font(.headline)
                             Text("hiii")
                                 .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal,20)
+                    .padding()
+                    .background(Color(.systemBackground),
+                                in: RoundedRectangle(cornerRadius: 16))
+                    
+                }
+                Spacer()
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 8) {
+                        LogoMark(size: 30)
 
+                        Text("FoundIt")
+                            .font(.system(.title3,
+                                          design: .rounded,
+                                          weight: .heavy))
+                            .foregroundStyle(Theme.primary)
+                    }
                 }
             }
-            .padding(.vertical,30)
-            Spacer()
-
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding()
+                .background(Color(.systemGroupedBackground))
         }
     }
 }
+
+
 
 #Preview {
     MessageView()

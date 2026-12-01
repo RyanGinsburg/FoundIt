@@ -20,51 +20,97 @@ struct AccountView: View {
                 Text("Account")
                     .font(.title.bold())
                     .foregroundStyle(.primary)
-                    .padding(.leading,25)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "person.circle.fill")
-                        .font(.system(size: 100))
-                }
-            .padding(.vertical,30)
-            HStack{
-                Text("Username:")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                TextField("Enter your username", text:$username)
-                    
-            }
-            .padding(.horizontal,20)
-            HStack{
-                Text("Email:")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                TextField("Enter your email", text:$email)
-                    
-            }
-            .padding(.horizontal,20)
-            HStack{
-                VStack{
-                    Text("Lost")
-                        .font(.title2.bold())
-                        .padding(.vertical, 10)
-                    Text("\(lostCount)")
-                        .font(.title2)
-                }
-                .frame(maxWidth: .infinity)
+                Image(systemName: "person.circle.fill")
+                    .font(.system(size: 100))
+                    .foregroundStyle(Theme.primary)
                 
-                VStack{
-                    Text("Found")
-                        .font(.title2.bold())
-                        .padding(.vertical, 10)
-                    Text("\(foundCount)")
-                        .font(.title2)
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Username")
+                            .font(.subheadline.weight(.semibold))
+                        TextField("Enter your username", text: $username)
+                        .padding(14)
+                        .background(Color(.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 12)
+                            )
+                    }
+                    //.padding()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Email")
+                            .font(.subheadline.weight(.semibold))
+
+                        TextField("Enter your email", text: $email)
+                            .padding(14)
+                            .background(
+                                Color(.secondarySystemBackground),
+                                in: RoundedRectangle(cornerRadius: 12)
+                            )
+                    }
+                    //.padding()
                 }
-                .frame(maxWidth: .infinity)
+                .padding(16)
+                .background(
+                    Color(.systemBackground),
+                    in: RoundedRectangle(cornerRadius: 16)
+                )
+                
+
+                
+
+                HStack(spacing: 12) {
+                    VStack(spacing: 8) {
+                        Text("Lost")
+                            .font(.headline)
+
+                        Text("\(lostCount)")
+                            .font(.title.bold())
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 22)
+                    .background(
+                        Color(.systemBackground),
+                        in: RoundedRectangle(cornerRadius: 16)
+                    )
+
+                    VStack(spacing: 8) {
+                        Text("Found")
+                            .font(.headline)
+
+                        Text("\(foundCount)")
+                            .font(.title.bold())
+                            .foregroundStyle(Theme.primary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 22)
+                    .background(
+                        Color(.systemBackground),
+                        in: RoundedRectangle(cornerRadius: 16)
+                    )
+                }
+                Spacer()
             }
-            .padding(.vertical,30)
-            
-            Spacer()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 8) {
+                        LogoMark(size: 30)
+
+                        Text("FoundIt")
+                            .font(.system(.title3,
+                                          design: .rounded,
+                                          weight: .heavy))
+                            .foregroundStyle(Theme.primary)
+                    }
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemGroupedBackground))
+
         }
+        
     }
 }
 
