@@ -75,6 +75,13 @@ All routes except register, login, and options need the header `Authorization: B
 ### Matches
 - GET /api/items/\<id\>/matches/ — Possible matches for **your lost report**, best first. Text-only previews (no description or photos).
 
+Saved matches survive report edits and expiration. Unclaimed matches are hidden
+when their score is too low or the found report is returned or older than the
+retention limit. Matches with an existing claim stay visible, including after
+the lost report is marked recovered. A hidden match can reappear with the same
+ID without sending another match notification. New claims still require both
+reports to be active, within the retention limit, and above the match threshold.
+
 ### Claims
 - POST /api/matches/\<id\>/claims/ — "This might be mine." Creates a claim with a locked copy of your private details. No body needed.
 - GET /api/claims/\<id\>/ — Get a claim (claimant or finder only)

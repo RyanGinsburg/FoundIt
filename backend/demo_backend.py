@@ -99,16 +99,19 @@ def main():
             print(f"    {error['error']}")
             assert call("GET", found_path, finder)["item_date"] == fields["item_date"]
 
-            print("\n4. Remove a match when an edit makes the reports unrelated")
+            print("\n4. Hide an unclaimed match when an edit makes the reports unrelated")
             old_match = matches[0]["id"]
             call("PATCH", found_path, finder, {
                 "title": "Gold ring", "description": "Engraved band", "category": "jewelry", "location": "Barton",
             })
             assert call("GET", match_path, owner) == []
-            call("POST", f"/api/matches/{old_match}/claims/", owner, expected=404)
-            print("    No stale match remains; its old claim link no longer works")
+            call("POST", f"/api/matches/{old_match}/claims/", owner, expected=409)
+            print("    Stale match is hidden, preserved in the database, and cannot receive a new claim")
             call("PATCH", found_path, finder, fields)
             match = call("GET", match_path, owner)[0]
+            assert match["id"] == old_match
+            assert sum(n["type"] == "new_match" for n in call("GET", "/api/notifications/", owner)) == 1
+            print("    Restoring the report brings back the same match without another notification")
 
             print("\n5. Simulate a 91-day-old report; hide the match and block a claim")
             with app.app_context():
@@ -140,6 +143,12 @@ def main():
             assert claim["item"]["description"] == fields["description"]
             assert call("GET", photo["url"], owner) == png
             print(f"    Claim is {claim['status']}; original private details locked; photo unlocked")
+            call("PATCH", found_path, finder, {
+                "title": "Gold ring", "description": "Engraved band", "category": "jewelry", "location": "Barton",
+            })
+            assert call("GET", match_path, owner)[0]["claim_id"] == claim["id"]
+            call("PATCH", found_path, finder, fields)
+            print("    A finder edit that lowers the score keeps the claimed match visible")
 
             print("\n7. Finder approves the claim; both people can message")
             claim = call("PATCH", f"/api/claims/{claim['id']}/", finder, {"status": "approved"})
@@ -151,9 +160,11 @@ def main():
             for message in messages:
                 print(f"    {message['sender']['name']}: {message['content']}")
 
-            print("\n8. Mark the item returned; remove it from matches and notify the owner")
+            print("\n8. Mark reports recovered/returned; keep the existing claim reachable")
+            call("POST", f"/api/items/{lost['id']}/return/", owner)
+            assert call("GET", match_path, owner)[0]["claim_id"] == claim["id"]
             assert call("POST", found_path + "return/", finder)["status"] == "returned"
-            assert call("GET", match_path, owner) == []
+            assert call("GET", match_path, owner)[0]["claim_id"] == claim["id"]
             assert any(n["type"] == "item_returned" for n in call("GET", "/api/notifications/", owner))
 
             print("\n9. Simulate a missing session expiration; reject it cleanly, then log in again")

@@ -20,7 +20,7 @@ os.environ["DB_FILENAME"] = os.path.join(TEST_FOLDER, "test.db")
 os.environ["UPLOAD_FOLDER"] = os.path.join(TEST_FOLDER, "uploads")
 
 from app import app  # noqa: E402
-from db import Item, User, db, utc_now  # noqa: E402
+from db import Claim, Item, Match, User, db, utc_now  # noqa: E402
 
 FOUND_BOTTLE = {
     "title": "Blue water bottle",
@@ -178,7 +178,7 @@ class FoundItTestCase(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.get_json()["data"]["item_date"], value)
 
-    def test_edit_removes_stale_matches_from_either_report(self):
+    def test_edit_hides_and_restores_stale_matches_without_duplicate_notifications(self):
         found_id = self.create_item(self.finder, FOUND_BOTTLE)
         lost_id = self.create_item(self.owner, LOST_BOTTLE)
         unrelated = {
@@ -193,10 +193,15 @@ class FoundItTestCase(unittest.TestCase):
                 response = self.call("PATCH", f"/api/items/{item_id}/", token, unrelated)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(self.matches(self.owner, lost_id), [])
-                self.assertEqual(self.call("POST", f"/api/matches/{match_id}/claims/", self.owner).status_code, 404)
+                with app.app_context():
+                    self.assertIsNotNone(db.session.get(Match, match_id))
+                self.assertEqual(self.call("POST", f"/api/matches/{match_id}/claims/", self.owner).status_code, 409)
                 restored = {k: original[k] for k in unrelated}
                 self.assertEqual(self.call("PATCH", f"/api/items/{item_id}/", token, restored).status_code, 200)
-                self.assertEqual(len(self.matches(self.owner, lost_id)), 1)
+                restored_matches = self.matches(self.owner, lost_id)
+                self.assertEqual(len(restored_matches), 1)
+                self.assertEqual(restored_matches[0]["id"], match_id)
+                self.assertEqual(len(self.notifications(self.owner, "new_match")), 1)
 
     def test_valid_match_keeps_id_updates_score_and_does_not_notify_again(self):
         found_id = self.create_item(self.finder, FOUND_BOTTLE)
@@ -209,12 +214,23 @@ class FoundItTestCase(unittest.TestCase):
         self.assertNotEqual(before["score"], after["score"])
         self.assertEqual(len(self.notifications(self.owner, "new_match")), 1)
 
-    def test_removing_match_preserves_existing_claim_snapshot(self):
+    def test_stale_claimed_match_stays_visible_after_either_report_is_edited(self):
         found_id, lost_id, claim = self.setup_claim()
-        self.call("PATCH", f"/api/items/{lost_id}/", self.owner, {
-            "title": "Ring", "description": "Gold band", "category": "jewelry", "location": "Barton",
-        })
-        self.assertEqual(self.matches(self.owner, lost_id), [])
+        match_id = self.matches(self.owner, lost_id)[0]["id"]
+        for item_id, token, original in [
+            (found_id, self.finder, FOUND_BOTTLE), (lost_id, self.owner, LOST_BOTTLE),
+        ]:
+            with self.subTest(item_id=item_id):
+                response = self.call("PATCH", f"/api/items/{item_id}/", token, {
+                    "title": "Ring", "description": "Gold band", "category": "jewelry", "location": "Barton",
+                })
+                self.assertEqual(response.status_code, 200)
+                visible = self.matches(self.owner, lost_id)
+                self.assertEqual([m["id"] for m in visible], [match_id])
+                self.assertEqual(visible[0]["claim_id"], claim["id"])
+                self.call("PATCH", f"/api/items/{item_id}/", token, {
+                    k: original[k] for k in ["title", "description", "category", "location"]
+                })
         response = self.call("GET", f"/api/claims/{claim['id']}/", self.finder)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["data"]["ownership_details"], LOST_BOTTLE["private_details"])
@@ -230,7 +246,10 @@ class FoundItTestCase(unittest.TestCase):
                     original_time = item.created_at
                     item.created_at = utc_now() - datetime.timedelta(days=91)
                     db.session.commit()
-                self.assertEqual(self.matches(self.owner, lost_id), [])
+                visible = self.matches(self.owner, lost_id)
+                # Existing match previews depend on the found report, not the
+                # lost report's age. New claims still require fresh reports.
+                self.assertEqual([m["id"] for m in visible], [] if item_id == found_id else [match_id])
                 self.assertEqual(self.call("POST", f"/api/matches/{match_id}/claims/", self.owner).status_code, 409)
                 with app.app_context():
                     db.session.get(Item, item_id).created_at = original_time
@@ -247,6 +266,55 @@ class FoundItTestCase(unittest.TestCase):
         self.assertEqual(self.matches(self.owner, lost_id), [])
         with app.app_context():
             self.assertEqual(db.session.get(Item, lost_id).lost_matches, [])
+
+    def test_editing_expired_report_keeps_saved_matches(self):
+        found_id = self.create_item(self.finder, FOUND_BOTTLE)
+        lost_id = self.create_item(self.owner, LOST_BOTTLE)
+        match_id = self.matches(self.owner, lost_id)[0]["id"]
+        for item_id, token in [(found_id, self.finder), (lost_id, self.owner)]:
+            with self.subTest(item_id=item_id):
+                with app.app_context():
+                    db.session.get(Item, item_id).created_at = utc_now() - datetime.timedelta(days=91)
+                    db.session.commit()
+                response = self.call("PATCH", f"/api/items/{item_id}/", token, {"title": "Blue bottle"})
+                self.assertEqual(response.status_code, 200)
+                with app.app_context():
+                    self.assertIsNotNone(db.session.get(Match, match_id))
+                    self.assertEqual(Match.query.count(), 1)
+        self.assertEqual(len(self.notifications(self.owner, "new_match")), 1)
+
+    def test_recovered_lost_report_keeps_claim_access(self):
+        _, lost_id, claim = self.setup_claim()
+        match_id = self.matches(self.owner, lost_id)[0]["id"]
+        response = self.call("POST", f"/api/items/{lost_id}/return/", self.owner)
+        self.assertEqual(response.status_code, 200)
+        visible = self.matches(self.owner, lost_id)
+        self.assertEqual([m["id"] for m in visible], [match_id])
+        self.assertEqual(visible[0]["claim_id"], claim["id"])
+        self.assertEqual(self.call("GET", f"/api/claims/{claim['id']}/", self.owner).status_code, 200)
+
+    def test_claims_stay_visible_for_every_claim_status_and_expired_report(self):
+        found_id, lost_id, claim = self.setup_claim()
+        with app.app_context():
+            db.session.get(Item, found_id).created_at = utc_now() - datetime.timedelta(days=91)
+            db.session.get(Item, lost_id).created_at = utc_now() - datetime.timedelta(days=91)
+            db.session.commit()
+        for status in ["pending", "approved", "declined", "withdrawn", "self_pickup"]:
+            with self.subTest(status=status):
+                with app.app_context():
+                    db.session.get(Claim, claim["id"]).status = status
+                    db.session.commit()
+                response = self.call("PATCH", f"/api/items/{found_id}/", self.finder, {"title": "Blue bottle"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.matches(self.owner, lost_id)[0]["claim_id"], claim["id"])
+
+    def test_returned_found_item_hides_only_unclaimed_matches(self):
+        found_id, lost_id, claim = self.setup_claim()
+        stranger_lost = self.create_item(self.stranger, LOST_BOTTLE)
+        self.assertEqual(len(self.matches(self.stranger, stranger_lost)), 1)
+        self.call("POST", f"/api/items/{found_id}/return/", self.finder)
+        self.assertEqual(self.matches(self.stranger, stranger_lost), [])
+        self.assertEqual(self.matches(self.owner, lost_id)[0]["claim_id"], claim["id"])
 
     def test_register_rejects_bad_input(self):
         dup = self.client.post(
@@ -651,9 +719,9 @@ class FoundItTestCase(unittest.TestCase):
         self.assertIsNotNone(returned.get_json()["data"]["returned_at"])
         self.assertEqual(self.call("POST", url, self.finder).status_code, 409)
 
-        # Claimant is told, and the item drops out of matches
+        # Claimant is told and can still navigate to their existing claim.
         self.assertEqual(len(self.notifications(self.owner, "item_returned")), 1)
-        self.assertEqual(self.matches(self.owner, lost_id), [])
+        self.assertEqual(self.matches(self.owner, lost_id)[0]["claim_id"], claim["id"])
         me = self.call("GET", "/api/users/me/", self.finder).get_json()["data"]
         self.assertEqual(me["returned_count"], 1)
 

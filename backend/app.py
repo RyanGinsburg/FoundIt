@@ -158,20 +158,11 @@ def create_matches(item):
     and saves any new possible matches. The owner of the lost report gets one
     notification per new match. Runs whenever a report is created or edited.
     """
-    # An edit can invalidate a match as well as create one. Refresh every
-    # existing pair, including pairs that fall outside the top new candidates.
+    # Keep each saved pair so its id, claim link, and notification history
+    # survive edits and expiration. Visibility is decided when listing matches.
     existing_matches = list(item.lost_matches if item.type == "lost" else item.found_matches)
     for match in existing_matches:
-        result = matching.score_match(match.lost_item, match.found_item)
-        if (
-            not is_matchable(match.lost_item)
-            or not is_matchable(match.found_item)
-            or result["score"] < matching.MIN_MATCH_SCORE
-        ):
-            db.session.delete(match)
-        else:
-            match.score = result["score"]
-    db.session.flush()
+        match.score = matching.score_match(match.lost_item, match.found_item)["score"]
 
     if not is_matchable(item):
         db.session.commit()
@@ -643,7 +634,12 @@ def get_item_matches(item_id):
 
     matches = []
     for match in item.lost_matches:
-        if is_matchable(item) and is_matchable(match.found_item):
+        # Claims remain reachable even if either report changes or expires,
+        # or the owner marks the lost report recovered. Only unclaimed matches
+        # are hidden when the found report expires/returns or the score drops.
+        if match.my_claim() is not None or (
+            is_matchable(match.found_item) and match.score >= matching.MIN_MATCH_SCORE
+        ):
             matches.append(match)
     matches.sort(key=lambda match: match.score, reverse=True)
     return success_response([match.serialize() for match in matches])
@@ -680,6 +676,8 @@ def create_claim(match_id):
         return failure_response("This item has already been returned", 409)
     if not is_matchable(lost_item) or not is_matchable(found_item):
         return failure_response("This match has expired", 409)
+    if match.score < matching.MIN_MATCH_SCORE:
+        return failure_response("This match no longer qualifies", 409)
     if found_item.user_id == user.id:
         return failure_response("You can't claim your own item", 403)
     if Claim.query.filter_by(item_id=found_item.id, claimant_id=user.id).first() is not None:
