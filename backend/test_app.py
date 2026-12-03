@@ -10,6 +10,7 @@ Run from the backend folder:
 import datetime
 import io
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -19,7 +20,7 @@ os.environ["DB_FILENAME"] = os.path.join(TEST_FOLDER, "test.db")
 os.environ["UPLOAD_FOLDER"] = os.path.join(TEST_FOLDER, "uploads")
 
 from app import app  # noqa: E402
-from db import Item, db  # noqa: E402
+from db import Item, User, db, utc_now  # noqa: E402
 
 FOUND_BOTTLE = {
     "title": "Blue water bottle",
@@ -42,6 +43,13 @@ LOST_BOTTLE = {
 
 
 class FoundItTestCase(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        with app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+        shutil.rmtree(TEST_FOLDER)
+
     def setUp(self):
         # Fresh, empty tables for every test
         with app.app_context():
@@ -104,14 +112,141 @@ class FoundItTestCase(unittest.TestCase):
         return found_id, response.get_json()["data"]["conversation_id"]
 
     def upload(self, item_id, token, filename="photo.jpg", data=b"fake image bytes"):
-        return self.client.post(
-            f"/api/items/{item_id}/photos/",
-            data={"photo": (io.BytesIO(data), filename)},
-            headers={"Authorization": f"Bearer {token}"},
-            content_type="multipart/form-data",
-        )
+        with io.BytesIO(data) as stream:
+            response = self.client.post(
+                f"/api/items/{item_id}/photos/",
+                data={"photo": (stream, filename)},
+                headers={"Authorization": f"Bearer {token}"},
+                content_type="multipart/form-data",
+            )
+            # Close multipart spools even if an early rejection skipped parsing.
+            response.request.close()
+            response.request.environ["wsgi.input"].close()
+            return response
 
     # -- users --
+
+    def test_register_rejects_malformed_cornell_emails(self):
+        for email in ["a@other.com@cornell.edu", "a b@cornell.edu", "@cornell.edu"]:
+            with self.subTest(email=email):
+                response = self.client.post("/api/register/", json={
+                    "name": "Invalid email", "email": email, "password": "password123",
+                })
+                self.assertEqual(response.status_code, 400)
+
+    def test_missing_or_expired_session_expiration_returns_401(self):
+        for expiration in [None, utc_now() - datetime.timedelta(seconds=1)]:
+            with self.subTest(expiration=expiration):
+                with app.app_context():
+                    User.query.filter_by(session_token=self.owner).first().session_expiration = expiration
+                    db.session.commit()
+                response = self.call("GET", "/api/users/me/", self.owner)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.get_json(), {"success": False, "error": "Unauthorized"})
+
+    def test_new_login_replaces_previous_session(self):
+        response = self.client.post("/api/login/", json={
+            "email": "OO1@cornell.edu", "password": "password123",
+        })
+        self.assertEqual(response.status_code, 200)
+        new_token = response.get_json()["data"]["session_token"]
+        self.assertEqual(self.call("GET", "/api/users/me/", self.owner).status_code, 401)
+        self.assertEqual(self.call("GET", "/api/users/me/", new_token).status_code, 200)
+
+    def test_create_and_edit_reject_invalid_dates(self):
+        item_id = self.create_item(self.owner, LOST_BOTTLE)
+        invalid_dates = [
+            (datetime.date.today() + datetime.timedelta(days=3)).isoformat(),
+            "20261118", "2026-W47-3", "2026-02-30", None,
+        ]
+        for value in invalid_dates:
+            with self.subTest(value=value):
+                created = self.call("POST", "/api/items/", self.owner, dict(LOST_BOTTLE, item_date=value))
+                self.assertEqual(created.status_code, 400)
+                edited = self.call("PATCH", f"/api/items/{item_id}/", self.owner, {
+                    "title": "Should not be saved", "item_date": value,
+                })
+                self.assertEqual(edited.status_code, 400)
+                saved = self.call("GET", f"/api/items/{item_id}/", self.owner).get_json()["data"]
+                self.assertEqual(saved["title"], LOST_BOTTLE["title"])
+                self.assertEqual(saved["item_date"], LOST_BOTTLE["item_date"])
+
+    def test_edit_accepts_valid_date_and_timezone_slack(self):
+        item_id = self.create_item(self.owner, LOST_BOTTLE)
+        for value in ["2026-11-20", (datetime.date.today() + datetime.timedelta(days=1)).isoformat()]:
+            response = self.call("PATCH", f"/api/items/{item_id}/", self.owner, {"item_date": value})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["data"]["item_date"], value)
+
+    def test_edit_removes_stale_matches_from_either_report(self):
+        found_id = self.create_item(self.finder, FOUND_BOTTLE)
+        lost_id = self.create_item(self.owner, LOST_BOTTLE)
+        unrelated = {
+            "title": "Gold ring", "description": "Engraved band", "category": "jewelry",
+            "location": "Barton", "item_date": "2026-10-01",
+        }
+        for item_id, token, original in [
+            (found_id, self.finder, FOUND_BOTTLE), (lost_id, self.owner, LOST_BOTTLE),
+        ]:
+            with self.subTest(item_id=item_id):
+                match_id = self.matches(self.owner, lost_id)[0]["id"]
+                response = self.call("PATCH", f"/api/items/{item_id}/", token, unrelated)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.matches(self.owner, lost_id), [])
+                self.assertEqual(self.call("POST", f"/api/matches/{match_id}/claims/", self.owner).status_code, 404)
+                restored = {k: original[k] for k in unrelated}
+                self.assertEqual(self.call("PATCH", f"/api/items/{item_id}/", token, restored).status_code, 200)
+                self.assertEqual(len(self.matches(self.owner, lost_id)), 1)
+
+    def test_valid_match_keeps_id_updates_score_and_does_not_notify_again(self):
+        found_id = self.create_item(self.finder, FOUND_BOTTLE)
+        lost_id = self.create_item(self.owner, LOST_BOTTLE)
+        before = self.matches(self.owner, lost_id)[0]
+        response = self.call("PATCH", f"/api/items/{found_id}/", self.finder, {"title": LOST_BOTTLE["title"]})
+        self.assertEqual(response.status_code, 200)
+        after = self.matches(self.owner, lost_id)[0]
+        self.assertEqual(before["id"], after["id"])
+        self.assertNotEqual(before["score"], after["score"])
+        self.assertEqual(len(self.notifications(self.owner, "new_match")), 1)
+
+    def test_removing_match_preserves_existing_claim_snapshot(self):
+        found_id, lost_id, claim = self.setup_claim()
+        self.call("PATCH", f"/api/items/{lost_id}/", self.owner, {
+            "title": "Ring", "description": "Gold band", "category": "jewelry", "location": "Barton",
+        })
+        self.assertEqual(self.matches(self.owner, lost_id), [])
+        response = self.call("GET", f"/api/claims/{claim['id']}/", self.finder)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["data"]["ownership_details"], LOST_BOTTLE["private_details"])
+
+    def test_expired_reports_cannot_be_matched_or_claimed(self):
+        found_id = self.create_item(self.finder, FOUND_BOTTLE)
+        lost_id = self.create_item(self.owner, LOST_BOTTLE)
+        match_id = self.matches(self.owner, lost_id)[0]["id"]
+        for item_id in [found_id, lost_id]:
+            with self.subTest(item_id=item_id):
+                with app.app_context():
+                    item = db.session.get(Item, item_id)
+                    original_time = item.created_at
+                    item.created_at = utc_now() - datetime.timedelta(days=91)
+                    db.session.commit()
+                self.assertEqual(self.matches(self.owner, lost_id), [])
+                self.assertEqual(self.call("POST", f"/api/matches/{match_id}/claims/", self.owner).status_code, 409)
+                with app.app_context():
+                    db.session.get(Item, item_id).created_at = original_time
+                    db.session.commit()
+
+    def test_editing_expired_report_does_not_create_matches(self):
+        found_id = self.create_item(self.finder, FOUND_BOTTLE)
+        with app.app_context():
+            db.session.get(Item, found_id).created_at = utc_now() - datetime.timedelta(days=91)
+            db.session.commit()
+        lost_id = self.create_item(self.owner, LOST_BOTTLE)
+        self.assertEqual(self.matches(self.owner, lost_id), [])
+        self.call("PATCH", f"/api/items/{found_id}/", self.finder, {"title": "Blue bottle"})
+        self.assertEqual(self.matches(self.owner, lost_id), [])
+        with app.app_context():
+            self.assertEqual(db.session.get(Item, lost_id).lost_matches, [])
 
     def test_register_rejects_bad_input(self):
         dup = self.client.post(
