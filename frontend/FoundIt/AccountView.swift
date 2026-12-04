@@ -5,6 +5,7 @@ struct AccountView: View {
     @Environment(AuthManager.self) private var auth
     @State private var user: User?
     @State private var items: [Item] = []
+    @State private var claimsToReview = 0
     @State private var loaded = false
     @State private var error: String?
     @State private var editingName = false
@@ -35,6 +36,27 @@ struct AccountView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        ClaimsView()
+                    } label: {
+                        HStack {
+                            Label("Claims", systemImage: "checkmark.seal")
+                            Spacer()
+                            if claimsToReview > 0 {
+                                Text("\(claimsToReview) to review")
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Theme.accent, in: Capsule())
+                                    .foregroundStyle(.black)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Claims people made on items you found, and claims you made on matches.")
+                }
+
+                Section {
                     if loaded && items.isEmpty {
                         Text("No reports yet.")
                             .foregroundStyle(.secondary)
@@ -51,14 +73,14 @@ struct AccountView: View {
 
                                     Text("\(item.typeText) Item")
                                         .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Theme.textSecondary)
                                 }
 
                                 Spacer()
 
                                 Text(item.statusText)
                                     .font(.caption)
-                                    .foregroundStyle(item.isActive ? Theme.primary : .green)
+                                    .foregroundStyle(item.isActive ? Theme.textSecondary : Theme.primary)
                             }
                             .padding(.vertical, 8)
                         }
@@ -96,7 +118,7 @@ struct AccountView: View {
 
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity)
     }
@@ -106,6 +128,8 @@ struct AccountView: View {
             user = try await APIClient.shared.me()
             items = try await APIClient.shared.myItems()
             error = nil
+            claimsToReview = (try? await APIClient.shared.receivedClaims())?
+                .filter { $0.status == "pending" }.count ?? 0
         } catch {
             self.error = error.localizedDescription
         }

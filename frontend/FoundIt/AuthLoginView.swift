@@ -18,7 +18,7 @@ struct LoginView: View {
 
     var body: some View {
         ZStack {
-            Theme.gradient.ignoresSafeArea()
+            Theme.background.ignoresSafeArea()
 
             GeometryReader { geo in
                 ScrollView {
@@ -39,21 +39,15 @@ struct LoginView: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            ZStack {
-                Circle().fill(.white)
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundStyle(Theme.primary)
-            }
-            .frame(width: 80, height: 80)
+            LogoMark(size: 80)
 
             Text("FoundIt")
-                .font(.system(size: 36, weight: .heavy, design: .rounded))
+                .font(.system(size: 36, weight: .heavy))
                 .foregroundStyle(.white)
 
             Text("Lost it. FoundIt.")
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 60)
         .padding(.bottom, 36)
@@ -70,7 +64,7 @@ struct LoginView: View {
                  ? "Join FoundIt to report and find lost items on campus."
                  : "Log in to report lost items or help return found ones.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
 
             if isSignUp {
                 labeledField("Name") {
@@ -111,21 +105,14 @@ struct LoginView: View {
                     .foregroundStyle(.red)
             }
 
-            Button(action: submit) {
-                Text(isSignUp ? "Sign Up" : "Log In")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(canSubmit ? Theme.primary : Color.gray.opacity(0.4),
-                                in: RoundedRectangle(cornerRadius: 14))
-                    .foregroundStyle(.white)
-            }
-            .disabled(!canSubmit)
+            Button(isSignUp ? "Sign Up" : "Log In", action: submit)
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!canSubmit)
 
             HStack {
                 Spacer()
                 Text(isSignUp ? "Already have an account?" : "New to FoundIt?")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
                 Button(isSignUp ? "Log in" : "Sign up") {
                     withAnimation {
                         isSignUp.toggle()
@@ -143,7 +130,7 @@ struct LoginView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32)
-                .fill(Color(.systemBackground))
+                .fill(Theme.surface)
                 .ignoresSafeArea(edges: .bottom)
         }
     }
@@ -156,7 +143,7 @@ struct LoginView: View {
                 .font(.subheadline.weight(.semibold))
             content()
                 .padding(14)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Theme.control, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 

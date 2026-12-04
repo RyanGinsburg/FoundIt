@@ -58,7 +58,10 @@ struct ReportForm: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 Button(busy ? "Saving…" : saved == nil ? "Submit report" : "Retry remaining photos") {
                     if lost && saved == nil { confirm = true } else { Task { await submit() } }
-                }.disabled(busy || options == nil || title.isEmpty || location.isEmpty || description.isEmpty || (lost && details.isEmpty) || (!lost && custody == "desk" && desk.isEmpty))
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(busy || options == nil || title.isEmpty || location.isEmpty || description.isEmpty || (lost && details.isEmpty) || (!lost && custody == "desk" && desk.isEmpty))
+                .buttonRow()
             }
             .navigationTitle(lost ? "Report Lost" : "Report Found")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { if saved != nil { onSaved() }; dismiss() }.disabled(busy) } }

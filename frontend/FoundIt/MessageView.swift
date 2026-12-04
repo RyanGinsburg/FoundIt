@@ -4,6 +4,8 @@ import MapKit
 /// The Chats tab: one conversation per approved claim.
 struct MessageView: View {
     @State private var conversations: [Conversation] = []
+    /// Chats with an unread new_message notification.
+    @State private var unreadChatIDs: Set<Int> = []
     @State private var loaded = false
     @State private var error: String?
 
@@ -23,6 +25,10 @@ struct MessageView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
+                                if unreadChatIDs.contains(conversation.id) {
+                                    Circle().fill(Theme.primary).frame(width: 9, height: 9)
+                                        .accessibilityLabel("Unread")
+                                }
                                 Text(conversation.otherUser.name).font(.headline)
                                 Spacer()
                                 Text(APITime.short(conversation.lastMessage?.timestamp))
@@ -48,6 +54,9 @@ struct MessageView: View {
         do {
             conversations = try await APIClient.shared.conversations()
             error = nil
+            if let unread = try? await APIClient.shared.notifications(unreadOnly: true) {
+                unreadChatIDs = Set(unread.filter { $0.type == "new_message" }.compactMap(\.conversationId))
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -67,6 +76,10 @@ struct ChatThread: View {
     @State private var sending = false
     @State private var error: String?
     @State private var showMap = false
+
+    private var canSend: Bool {
+        !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -100,25 +113,35 @@ struct ChatThread: View {
                 Button {
                     showMap = true
                 } label: {
-                    Image(systemName: "mappin.and.ellipse").font(.title3)
+                    Image(systemName: "mappin.and.ellipse")
+                        .font(.title3)
+                        .foregroundStyle(Theme.primary)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.control, in: Circle())
                 }
                 .accessibilityLabel("Pick a meeting spot")
 
-                TextField("Message", text: $draft, axis: .vertical)
+                TextField("", text: $draft, prompt: Text("Message").foregroundStyle(Theme.textSecondary), axis: .vertical)
                     .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Theme.control, in: RoundedRectangle(cornerRadius: 20))
 
                 Button {
                     Task { await send(draft) }
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    Image(systemName: "arrow.up")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(canSend ? Theme.onPrimary : Theme.textSecondary)
+                        .frame(width: 40, height: 40)
+                        .background(canSend ? Theme.primary : Theme.control, in: Circle())
                 }
-                .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!canSend)
                 .accessibilityLabel("Send")
             }
-            .tint(Theme.primary)
-            .padding()
-            .background(.bar)
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+            .background(Theme.background)
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -126,6 +149,7 @@ struct ChatThread: View {
             // Refresh every 5 seconds while the chat is open (stops when you leave)
             while !Task.isCancelled {
                 await load()
+                await markChatRead()
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -144,6 +168,17 @@ struct ChatThread: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// Clears this chat's unread-message notification so the Chats badge goes away.
+    private func markChatRead() async {
+        guard let unread = try? await APIClient.shared.notifications(unreadOnly: true) else { return }
+        let mine = unread.filter { $0.type == "new_message" && $0.conversationId == conversationID }
+        guard !mine.isEmpty else { return }
+        for notification in mine {
+            try? await APIClient.shared.markNotificationRead(id: notification.id)
+        }
+        NotificationCenter.default.post(name: .badgesChanged, object: nil)
     }
 
     private func send(_ text: String) async {
@@ -174,9 +209,9 @@ struct MessageBubble: View {
                 Text(message.content)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(isMine ? Theme.primary : Color(.secondarySystemBackground),
-                                in: RoundedRectangle(cornerRadius: 16))
-                    .foregroundStyle(isMine ? .white : .primary)
+                    .background(isMine ? Theme.primary : Color(hex: 0x2C2C2E),
+                                in: RoundedRectangle(cornerRadius: 18))
+                    .foregroundStyle(isMine ? Theme.onPrimary : Color.white)
                 Text(APITime.short(message.timestamp))
                     .font(.caption2)
                     .foregroundStyle(.secondary)

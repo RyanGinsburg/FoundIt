@@ -185,21 +185,31 @@ struct ClaimDetail: View {
                 } label: {
                     Label("Approve: it's theirs", systemImage: "checkmark.circle.fill")
                 }
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(busy)
-                Button(role: .destructive) {
+                .buttonRow()
+                Button {
                     confirmDecline = true
                 } label: {
-                    Label("Decline", systemImage: "xmark.circle")
+                    Label("Decline", systemImage: "xmark.circle").foregroundStyle(.red)
                 }
+                .buttonStyle(SecondaryButtonStyle())
                 .disabled(busy)
+                .buttonRow()
             } footer: {
                 Text("Approving opens a chat so you can arrange a pickup.")
             }
         }
         if !received && ["pending", "self_pickup"].contains(claim.status) {
             Section {
-                Button("Withdraw claim", role: .destructive) { confirmWithdraw = true }
-                    .disabled(busy)
+                Button {
+                    confirmWithdraw = true
+                } label: {
+                    Text("Withdraw claim").foregroundStyle(.red)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(busy)
+                .buttonRow()
             }
         }
     }
@@ -221,6 +231,7 @@ struct ClaimDetail: View {
         do {
             claim = try await APIClient.shared.reviewClaim(id: claim.id, approve: approve)
             error = nil
+            NotificationCenter.default.post(name: .badgesChanged, object: nil)
         } catch {
             self.error = error.localizedDescription
         }

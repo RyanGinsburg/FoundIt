@@ -31,8 +31,8 @@ struct ReportDetail: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 }
                 HStack {
-                    Badge(text: item.typeText, color: item.typeColor)
-                    Badge(text: item.statusText, color: item.isActive ? .secondary : .green)
+                    TypeBadge(item: item)
+                    Badge(text: item.statusText, color: item.isActive ? Theme.textSecondary : Theme.primary)
                 }
                 LabeledContent("Category", value: item.category.replacingOccurrences(of: "_", with: " ").capitalized)
                 LabeledContent(item.isLost ? "Lost at" : "Found at", value: item.location ?? "")
@@ -59,7 +59,9 @@ struct ReportDetail: View {
                         Label(item.isLost ? "I got it back" : "Mark as returned to owner",
                               systemImage: "checkmark.circle.fill")
                     }
+                    .buttonStyle(PrimaryButtonStyle())
                     .disabled(busy)
+                    .buttonRow()
                 } footer: {
                     Text(item.isLost
                          ? "Closes this report and stops new matches."
@@ -140,8 +142,7 @@ struct ReportDetail: View {
                             .foregroundStyle(.secondary)
                         if item.isActive {
                             Button("This might be mine") { pendingClaim = match }
-                                .buttonStyle(.borderedProminent)
-                                .tint(Theme.primary)
+                                .buttonStyle(PrimaryButtonStyle(fullWidth: false))
                         }
                     }
                 }
