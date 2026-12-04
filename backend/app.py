@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import re
 import secrets
 import uuid
 
@@ -84,7 +85,7 @@ def parse_date(value):
     """
     Turns "2026-11-20" into a date. Returns None if the format is wrong.
     """
-    if not isinstance(value, str):
+    if not isinstance(value, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
         return None
     try:
         return datetime.date.fromisoformat(value)
@@ -106,7 +107,7 @@ def get_current_user():
         return None
 
     user = User.query.filter_by(session_token=token).first()
-    if user is None or user.session_expiration < utc_now():
+    if user is None or user.session_expiration is None or user.session_expiration <= utc_now():
         return None
     return user
 
@@ -146,13 +147,25 @@ def notify(user, notification_type, text, item=None, claim=None):
     db.session.add(notification)
 
 
+def is_matchable(item):
+    """Only active reports inside the retention period can be matched or claimed."""
+    return item.status == "active" and item.created_at >= utc_now() - LISTING_RETENTION
+
+
 def create_matches(item):
     """
     Compares a lost or found report against active reports of the other type
     and saves any new possible matches. The owner of the lost report gets one
     notification per new match. Runs whenever a report is created or edited.
     """
-    if item.status != "active":
+    # Keep each saved pair so its id, claim link, and notification history
+    # survive edits and expiration. Visibility is decided when listing matches.
+    existing_matches = list(item.lost_matches if item.type == "lost" else item.found_matches)
+    for match in existing_matches:
+        match.score = matching.score_match(match.lost_item, match.found_item)["score"]
+
+    if not is_matchable(item):
+        db.session.commit()
         return
 
     if item.type == "lost":
@@ -269,7 +282,7 @@ def register():
         return failure_response("Missing name, email, or password", 400)
 
     email = email.lower()
-    if not email.endswith("@cornell.edu") or email == "@cornell.edu":
+    if re.fullmatch(r"[^@\s]+@cornell\.edu", email) is None:
         return failure_response("Please use a @cornell.edu email", 400)
     if len(password) < 8:
         return failure_response("Password must be at least 8 characters", 400)
@@ -514,6 +527,9 @@ def update_item(item_id):
         item_date = parse_date(body["item_date"])
         if item_date is None:
             return failure_response("item_date must look like YYYY-MM-DD", 400)
+        # Match the same timezone allowance used when creating a report.
+        if item_date > datetime.date.today() + datetime.timedelta(days=1):
+            return failure_response("item_date can't be in the future", 400)
         item.item_date = item_date
 
     # e.g. the finder was keeping it, then dropped it off at Barton Hall
@@ -618,7 +634,12 @@ def get_item_matches(item_id):
 
     matches = []
     for match in item.lost_matches:
-        if match.found_item.status == "active":
+        # Claims remain reachable even if either report changes or expires,
+        # or the owner marks the lost report recovered. Only unclaimed matches
+        # are hidden when the found report expires/returns or the score drops.
+        if match.my_claim() is not None or (
+            is_matchable(match.found_item) and match.score >= matching.MIN_MATCH_SCORE
+        ):
             matches.append(match)
     matches.sort(key=lambda match: match.score, reverse=True)
     return success_response([match.serialize() for match in matches])
@@ -653,6 +674,10 @@ def create_claim(match_id):
         return failure_response("Your lost report is already marked as recovered", 409)
     if found_item.status != "active":
         return failure_response("This item has already been returned", 409)
+    if not is_matchable(lost_item) or not is_matchable(found_item):
+        return failure_response("This match has expired", 409)
+    if match.score < matching.MIN_MATCH_SCORE:
+        return failure_response("This match no longer qualifies", 409)
     if found_item.user_id == user.id:
         return failure_response("You can't claim your own item", 403)
     if Claim.query.filter_by(item_id=found_item.id, claimant_id=user.id).first() is not None:
