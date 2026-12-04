@@ -22,21 +22,13 @@ struct DemoTabView: View {
                 .tabItem { Label("Browse", systemImage: "magnifyingglass") }
                 .tag(1)
 
-            demoScreen("Messages")
+            MessageView()
                 .tabItem { Label("Messages", systemImage: "message") }
                 .tag(2)
 
-            NavigationStack {
-                VStack(spacing: 16) {
-                    LogoMark(size: 70)
-                    Text(auth.userName).font(.title2.bold())
-                    Button("Log Out", role: .destructive) { auth.logOut() }
-                        .buttonStyle(.bordered)
-                }
-                .navigationTitle("Profile")
-            }
-            .tabItem { Label("Profile", systemImage: "person") }
-            .tag(3)
+            AccountView()
+                .tabItem { Label("Profile", systemImage: "person") }
+                .tag(3)
         }
         .tint(Theme.primary)
         .sheet(item: $sheetTitle) { title in
