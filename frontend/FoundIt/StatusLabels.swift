@@ -80,6 +80,21 @@ extension Claim {
     }
 }
 
+/// Server timestamps look like "2026-11-22T20:15:03Z".
+enum APITime {
+    private static let parser = ISO8601DateFormatter()
+
+    static func date(_ string: String?) -> Date? { string.flatMap(parser.date(from:)) }
+
+    /// "3:42 PM" today, "Yesterday", or "Nov 19" for older.
+    static func short(_ string: String?) -> String {
+        guard let date = date(string) else { return "" }
+        if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
 /// Small rounded label, e.g. a "Lost" or "Found" badge.
 struct Badge: View {
     let text: String
