@@ -1,21 +1,16 @@
 import SwiftUI
 
-/// Hook up navigation with the closures below
 struct HomeView: View {
-    var onViewAll: () -> Void = {}                 // "View all" -> switch to Browse
-    var onReportLost: () -> Void = {}              // "Lost Something" button
-    var onReportFound: () -> Void = {}             // "Found Something" button
-    var onSelectItem: (HomeRecentItem) -> Void = { _ in }  // tapping a recent found
+    var onViewAll: () -> Void = {}       // "View all" -> My Reports tab
+    var onReportLost: () -> Void = {}    // "Lost Something" button
+    var onReportFound: () -> Void = {}   // "Found Something" button
 
     @Environment(AuthManager.self) private var auth
     @State private var showNotifications = false
-
-    // Placeholder data. Replace with real data when the database exists.
-
-    private let hasUnreadNotifications = false
+    @State private var hasUnreadNotifications = false
     @State private var reports: [Item] = []
+    @State private var loaded = false
     @State private var loadError: String?
-    @State private var search = ""
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
@@ -27,16 +22,16 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    greeting
-                    TextField("Search my reports", text: $search).textFieldStyle(.roundedBorder)
+                    Text("Hi \(firstName) 👋")
+                        .font(.title.bold())
                     if let loadError { Text(loadError).foregroundStyle(.red) }
                     quickActions
                     recentSection
                 }
                 .padding()
             }
-            .task { await loadReports() }
-            .refreshable { await loadReports() }
+            .task { await load() }
+            .refreshable { await load() }
             .background(Color(.systemGroupedBackground))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -63,30 +58,27 @@ struct HomeView: View {
                             }
                     }
                     .tint(Theme.primary)
+                    .accessibilityLabel(hasUnreadNotifications ? "Notifications, unread" : "Notifications")
                 }
             }
-            .sheet(isPresented: $showNotifications) {
+            .sheet(isPresented: $showNotifications, onDismiss: { Task { await load() } }) {
                 HomeNotificationsSheet()
-                    .presentationDetents([.medium])
+                    .presentationDetents([.medium, .large])
             }
         }
     }
 
-    private func loadReports() async {
-        do { reports = try await APIClient.shared.myItems(); loadError = nil }
-        catch { loadError = error.localizedDescription }
+    private func load() async {
+        do {
+            reports = try await APIClient.shared.myItems()
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
+        loaded = true
     }
 
     // MARK: - Sections
-
-    private var greeting: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Hi \(firstName) 👋")
-                .font(.title.bold())
-
-
-        }
-    }
 
     private var quickActions: some View {
         HStack(spacing: 12) {
@@ -109,19 +101,26 @@ struct HomeView: View {
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("My Reports")
+                Text("My Recent Reports")
                     .font(.headline)
                 Spacer()
-                Button("View all", action: onViewAll)
-                    .font(.subheadline.weight(.semibold))
-                    .tint(Theme.primary)
+                if !reports.isEmpty {
+                    Button("View all", action: onViewAll)
+                        .font(.subheadline.weight(.semibold))
+                        .tint(Theme.primary)
+                }
             }
 
-            if reports.isEmpty { Text("No reports yet. Report a lost or found item to get started.").foregroundStyle(.secondary) }
+            if loaded && reports.isEmpty && loadError == nil {
+                Text("No reports yet. Report a lost or found item to get started.")
+                    .foregroundStyle(.secondary)
+            }
             LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(reports.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { item in
-                    NavigationLink { ReportDetail(item: item) } label: {
-                        VStack(alignment: .leading) { Text(item.title).font(.headline); Text(item.location ?? "").font(.caption); Text(item.type ?? "").font(.caption) }.frame(maxWidth: .infinity, alignment: .leading).padding()
+                ForEach(reports.prefix(4)) { item in
+                    NavigationLink {
+                        ReportDetail(item: item)
+                    } label: {
+                        HomeReportCard(item: item)
                     }
                     .buttonStyle(.plain)
                 }
@@ -151,41 +150,35 @@ struct HomeQuickActionButton: View {
     }
 }
 
-/// Small stand-in model just for the Home preview cards.
-/// Swap for the real found-item model later.
-struct HomeRecentItem: Identifiable, Hashable {
-    let id = UUID()
-    let name: String
-    let location: String
-    let timeAgo: String
-    let symbol: String   // SF Symbol stand-in for a photo
-
-    static let samples: [HomeRecentItem] = [
-        HomeRecentItem(name: "Water Bottle", location: "Olin Library", timeAgo: "3 wks ago", symbol: "waterbottle"),
-        HomeRecentItem(name: "Laptop", location: "Duffield Hall", timeAgo: "2 wks ago", symbol: "laptopcomputer"),
-        HomeRecentItem(name: "Keys", location: "Collegetown", timeAgo: "5 days ago", symbol: "key.fill"),
-        HomeRecentItem(name: "Backpack", location: "Ho Plaza", timeAgo: "2 days ago", symbol: "backpack.fill"),
-    ]
-}
-
-struct HomeItemCard: View {
-    let item: HomeRecentItem
+/// One of the user's own reports on the Home screen.
+struct HomeReportCard: View {
+    let item: Item
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Color(.secondarySystemBackground))
-                Image(systemName: item.symbol)
-                    .font(.system(size: 36))
-                    .foregroundStyle(.secondary)
+                if let photo = item.photos?.first {
+                    AuthImage(path: photo.url)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else {
+                    Image(systemName: item.categorySymbol)
+                        .font(.system(size: 36))
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(height: 100)
+            .clipped()
 
-            Text(item.name)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            Text("\(item.location) • \(item.timeAgo)")
+            HStack {
+                Text(item.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Badge(text: item.typeText, color: item.typeColor)
+            }
+            Text("\(item.location ?? "") • \(item.dateText)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

@@ -7,6 +7,29 @@ extension Item {
     var isActive: Bool { status == "active" }
 
     var typeText: String { isLost ? "Lost" : "Found" }
+    var typeColor: Color { isLost ? Theme.accent : Theme.primary }
+
+    /// Stand-in picture for a report without a photo.
+    var categorySymbol: String {
+        switch category {
+        case "electronics": return "laptopcomputer"
+        case "clothing": return "tshirt"
+        case "keys": return "key.fill"
+        case "wallet": return "creditcard"
+        case "id_card": return "person.text.rectangle"
+        case "bag": return "bag"
+        case "books": return "book"
+        case "jewelry": return "sparkles"
+        case "water_bottle": return "waterbottle"
+        default: return "shippingbox"
+        }
+    }
+
+    /// "Nov 19, 2026" instead of "2026-11-19".
+    var dateText: String {
+        guard let date = APIDate.date(from: itemDate) else { return itemDate ?? "" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
 
     var statusText: String {
         switch status {

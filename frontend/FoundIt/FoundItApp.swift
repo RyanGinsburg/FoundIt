@@ -15,7 +15,7 @@ struct FoundItApp: App {
         WindowGroup {
             Group {
                 if auth.isLoggedIn {
-                    DemoTabView()
+                    MainTabView()
                 } else {
                     LoginView()
                 }
