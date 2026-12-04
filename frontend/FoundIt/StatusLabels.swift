@@ -7,7 +7,7 @@ extension Item {
     var isActive: Bool { status == "active" }
 
     var typeText: String { isLost ? "Lost" : "Found" }
-    var typeColor: Color { isLost ? Theme.accent : Theme.primary }
+    var typeColor: Color { isLost ? Theme.lostBadge : Theme.primary }
 
     /// Where a found item is now, from the finder's point of view.
     var custodyText: String? {
@@ -73,7 +73,7 @@ extension Claim {
     var statusColor: Color {
         switch status {
         case "pending": return Theme.accent
-        case "approved", "self_pickup": return .green
+        case "approved", "self_pickup": return Theme.primary
         case "declined": return .red
         default: return .secondary
         }
@@ -93,6 +93,19 @@ enum APITime {
         if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
         return date.formatted(.dateTime.month(.abbreviated).day())
     }
+
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f
+    }()
+
+    /// "20 min. ago", "3 days ago". "Just now" for under a minute.
+    static func relative(_ string: String?) -> String {
+        guard let date = date(string) else { return "" }
+        if Date().timeIntervalSince(date) < 60 { return "Just now" }
+        return relativeFormatter.localizedString(for: date, relativeTo: Date())
+    }
 }
 
 /// Small rounded label, e.g. a "Lost" or "Found" badge.
@@ -107,5 +120,20 @@ struct Badge: View {
             .padding(.vertical, 3)
             .background(color.opacity(0.15), in: Capsule())
             .foregroundStyle(color)
+    }
+}
+
+/// Solid FOUND / LOST label from the design: green with black text, or gray with white text.
+struct TypeBadge: View {
+    let item: Item
+
+    var body: some View {
+        Text(item.typeText.uppercased())
+            .font(.caption.weight(.heavy))
+            .tracking(0.5)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(item.isLost ? Theme.lostBadge : Theme.primary, in: RoundedRectangle(cornerRadius: 6))
+            .foregroundStyle(item.isLost ? Color.white : Theme.onPrimary)
     }
 }

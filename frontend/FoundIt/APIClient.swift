@@ -283,6 +283,8 @@ enum APIDate {
 extension Notification.Name {
     /// Posted when the server rejects the saved login token.
     static let sessionExpired = Notification.Name("sessionExpired")
+    /// Posted after something changes a tab badge (a chat was read, a claim reviewed).
+    static let badgesChanged = Notification.Name("badgesChanged")
 }
 
 // MARK: - Endpoints

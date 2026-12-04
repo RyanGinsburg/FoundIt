@@ -1,9 +1,10 @@
 import SwiftUI
 import MapKit
 
-/// Opened from a chat: search for a Cornell building, then send it as the meeting spot.
+/// Campus map. As the Map tab: search Cornell buildings and get walking directions.
+/// Opened from a chat (with onPick): choose a building and send it as the meeting spot.
 struct CampusMapView: View {
-    let onPick: (MKMapItem) -> Void
+    var onPick: ((MKMapItem) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -32,7 +33,7 @@ struct CampusMapView: View {
                 List {
                     if let error { Text(error).foregroundStyle(.red) }
                     if results.isEmpty && !searching {
-                        Section("Popular meeting spots") {
+                        Section(onPick == nil ? "Popular spots" : "Popular meeting spots") {
                             ForEach(suggestions, id: \.self) { name in
                                 Button(name) {
                                     query = name
@@ -63,26 +64,36 @@ struct CampusMapView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Search a building")
             .onSubmit(of: .search) { Task { await search(pickFirst: false) } }
-            .navigationTitle("Meeting Spot")
+            .navigationTitle(onPick == nil ? "Campus Map" : "Meeting Spot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                if onPick != nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
                 if let selected {
-                    Button {
-                        onPick(selected)
-                        dismiss()
-                    } label: {
-                        Text("Send \(selected.name ?? "this spot")")
-                            .frame(maxWidth: .infinity)
+                    Group {
+                        if let onPick {
+                            Button("Send \(selected.name ?? "this spot")") {
+                                onPick(selected)
+                                dismiss()
+                            }
+                        } else {
+                            Button {
+                                selected.openInMaps(launchOptions: [
+                                    MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking
+                                ])
+                            } label: {
+                                Label("Walking directions to \(selected.name ?? "here")", systemImage: "figure.walk")
+                            }
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.primary)
+                    .buttonStyle(PrimaryButtonStyle())
                     .padding()
-                    .background(.bar)
+                    .background(Theme.background.opacity(0.9))
                 }
             }
         }

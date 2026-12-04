@@ -22,6 +22,8 @@ struct FoundItApp: App {
             }
             .animation(.default, value: auth.isLoggedIn)
             .environment(auth)
+            .preferredColorScheme(.dark)   // the design is dark-only
+            .tint(Theme.primary)
         }
     }
 }
