@@ -9,6 +9,16 @@ extension Item {
     var typeText: String { isLost ? "Lost" : "Found" }
     var typeColor: Color { isLost ? Theme.accent : Theme.primary }
 
+    /// Where a found item is now, from the finder's point of view.
+    var custodyText: String? {
+        switch custodyType {
+        case "keeping": return "You're keeping it"
+        case "desk": return "Dropped off at \(deskLocation ?? "a lost-and-found desk")"
+        case "left": return "Left where it was found"
+        default: return nil
+        }
+    }
+
     /// Stand-in picture for a report without a photo.
     var categorySymbol: String {
         switch category {

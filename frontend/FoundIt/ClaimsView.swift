@@ -60,3 +60,27 @@ struct ClaimDetail: View {
         catch { self.error = error.localizedDescription }
     }
 }
+
+/// Opens a claim by id (from a match or a notification).
+struct ClaimLoader: View {
+    let claimID: Int
+    @State private var claim: Claim?
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let claim {
+                // claimant is only set on the finder's view of a claim
+                ClaimDetail(claim: claim, received: claim.claimant != nil)
+            } else if let error {
+                Text(error).foregroundStyle(.red).padding()
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            do { claim = try await APIClient.shared.getClaim(id: claimID) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+}
