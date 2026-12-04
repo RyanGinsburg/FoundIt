@@ -1,6 +1,6 @@
-# FoundIt iOS: Connecting to the Backend (later)
+# FoundIt iOS: Connecting to the Backend
 
-> **Not needed yet.** Build the screens first using [FRONTEND_TODO.md](FRONTEND_TODO.md). Use this guide once the screens are done, to replace their sample data with real data from the backend.
+> **Done.** Every screen now uses the real backend. See [FRONTEND_TODO.md](FRONTEND_TODO.md) for which file does what. This guide is kept as reference for running the backend and how the API calls work; file names below that changed: `DemoTabView` is now `MainTabView`, and `logInView.swift` and `ContentView.swift` were deleted.
 **Contents**
 1. [What we're building](#1-what-were-building)
 2. [Setup (15 min)](#2-setup-15-min)
