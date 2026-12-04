@@ -22,7 +22,7 @@ Everything on the original list is built and connected to the backend.
 | Claims | `ClaimsView.swift` | Claims on my found items and claims I made. Approve / Decline, Withdraw, pickup info and reference code, "Message the finder/owner" |
 | Chats | `MessageView.swift` | Chat list; chat bubbles, refreshes every 5 seconds, 📍 button to send a meeting spot |
 | Meeting spot | `CampusMapView.swift` | Opened from a chat: search a Cornell building and send it as a message |
-| Profile | `AccountView.swift` | Name, email, report counts, Edit name, Log Out |
+| Profile | `AccountView.swift` | Name, email, report counts, list of your reports, Edit name, Log Out |
 
 Shared pieces: `APIClient.swift` (every backend call and the data models), `AuthManager.swift` (login state; an expired login sends you back to the login screen), `StatusLabels.swift` (friendly status text and the Lost/Found badge).
 
