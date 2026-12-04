@@ -231,7 +231,7 @@ struct AppNotification: Codable, Identifiable, Hashable {
     let itemId: Int?
     let claimId: Int?
     let conversationId: Int?
-    let read: Bool
+    var read: Bool
     let createdAt: String
 }
 

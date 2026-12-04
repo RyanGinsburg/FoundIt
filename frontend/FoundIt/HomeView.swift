@@ -76,6 +76,9 @@ struct HomeView: View {
             loadError = error.localizedDescription
         }
         loaded = true
+        if let unread = try? await APIClient.shared.notifications(unreadOnly: true) {
+            hasUnreadNotifications = !unread.isEmpty
+        }
     }
 
     // MARK: - Sections
@@ -189,18 +192,122 @@ struct HomeReportCard: View {
     }
 }
 
+/// The bell's sheet. Tapping a notification marks it read and opens its chat,
+/// claim, or report.
 struct HomeNotificationsSheet: View {
     @State private var notifications: [AppNotification] = []
+    @State private var opened: AppNotification?
+    @State private var loaded = false
     @State private var error: String?
+
     var body: some View {
         NavigationStack {
             List {
                 if let error { Text(error).foregroundStyle(.red) }
-                if notifications.isEmpty && error == nil { Text("No notifications") }
-                ForEach(notifications) { notification in Text(notification.text) }
-            }.navigationTitle("Notifications")
-            .task { do { notifications = try await APIClient.shared.notifications() } catch { self.error = error.localizedDescription } }
+                if loaded && notifications.isEmpty && error == nil {
+                    Text("No notifications yet").foregroundStyle(.secondary)
+                }
+                ForEach(notifications) { notification in
+                    Button {
+                        open(notification)
+                    } label: {
+                        NotificationRow(notification: notification)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("Notifications")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Mark all read") { Task { await markAllRead() } }
+                        .disabled(!notifications.contains { !$0.read })
+                }
+            }
+            .navigationDestination(item: $opened) { notification in
+                destination(for: notification)
+            }
+            .task { await load() }
+            .refreshable { await load() }
         }
+    }
+
+    @ViewBuilder
+    private func destination(for notification: AppNotification) -> some View {
+        if let conversationID = notification.conversationId {
+            ChatThread(conversationID: conversationID, title: "Chat")
+        } else if let claimID = notification.claimId {
+            ClaimLoader(claimID: claimID)
+        } else if let itemID = notification.itemId {
+            ReportLoader(itemID: itemID)
+        }
+    }
+
+    private func open(_ notification: AppNotification) {
+        if notification.conversationId != nil || notification.claimId != nil || notification.itemId != nil {
+            opened = notification
+        }
+        guard !notification.read else { return }
+        if let index = notifications.firstIndex(where: { $0.id == notification.id }) {
+            notifications[index].read = true
+        }
+        Task { try? await APIClient.shared.markNotificationRead(id: notification.id) }
+    }
+
+    private func load() async {
+        do {
+            notifications = try await APIClient.shared.notifications()
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        loaded = true
+    }
+
+    private func markAllRead() async {
+        do {
+            try await APIClient.shared.markAllNotificationsRead()
+            for index in notifications.indices { notifications[index].read = true }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct NotificationRow: View {
+    let notification: AppNotification
+
+    private var symbol: String {
+        switch notification.type {
+        case "new_match": return "sparkle.magnifyingglass"
+        case "claim_received": return "hand.raised.fill"
+        case "claim_approved": return "checkmark.seal.fill"
+        case "claim_declined": return "xmark.seal"
+        case "new_message": return "message.fill"
+        case "item_returned": return "shippingbox.fill"
+        case "keeping_reminder": return "clock.fill"
+        default: return "bell.fill"
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(Theme.primary)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(notification.text)
+                    .fontWeight(notification.read ? .regular : .semibold)
+                Text(APITime.short(notification.createdAt))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if !notification.read {
+                Circle().fill(.red).frame(width: 8, height: 8).padding(.top, 6)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
