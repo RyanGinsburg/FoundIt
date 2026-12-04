@@ -5,25 +5,27 @@ import SwiftUI
 struct DemoTabView: View {
     @Environment(AuthManager.self) private var auth
     @State private var selectedTab = 0
+    @State private var refreshID = UUID()
     @State private var sheetTitle: String?
 
     var body: some View {
         TabView(selection: $selectedTab) {
             HomeView(
-                onViewAll: { selectedTab = 1 },
+                onViewAll: { selectedTab = 3 },
                 onReportLost: { sheetTitle = "Report Lost Item" },
                 onReportFound: { sheetTitle = "Report Found Item" },
                 onSelectItem: { _ in }
             )
+            .id(refreshID)
             .tabItem { Label("Home", systemImage: "house") }
             .tag(0)
 
-            demoScreen("Browse")
-                .tabItem { Label("Browse", systemImage: "magnifyingglass") }
+            CampusMapView()
+                .tabItem { Label("Map", systemImage: "map") }
                 .tag(1)
 
             MessageView()
-                .tabItem { Label("Messages", systemImage: "message") }
+                .tabItem { Label("Chats", systemImage: "message") }
                 .tag(2)
 
             AccountView()
@@ -32,7 +34,7 @@ struct DemoTabView: View {
         }
         .tint(Theme.primary)
         .sheet(item: $sheetTitle) { title in
-            Text("\(title) coming soon").font(.headline).padding()
+            ReportForm(lost: title == "Report Lost Item") { refreshID = UUID() }
         }
     }
 

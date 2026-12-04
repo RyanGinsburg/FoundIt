@@ -94,7 +94,7 @@ struct LoginView: View {
             }
 
             labeledField("Password") {
-                SecureField("At least 6 characters", text: $password)
+                SecureField("At least 8 characters", text: $password)
                     .textContentType(isSignUp ? .newPassword : .password)
                     .focused($focusedField, equals: .password)
                     .submitLabel(.go)

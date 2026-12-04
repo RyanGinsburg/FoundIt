@@ -11,9 +11,11 @@ struct HomeView: View {
     @State private var showNotifications = false
 
     // Placeholder data. Replace with real data when the database exists.
-    private let itemsReturned = 1200
-    private let hasUnreadNotifications = true
-    private let recentFounds = HomeRecentItem.samples
+
+    private let hasUnreadNotifications = false
+    @State private var reports: [Item] = []
+    @State private var loadError: String?
+    @State private var search = ""
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
@@ -26,11 +28,15 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     greeting
+                    TextField("Search my reports", text: $search).textFieldStyle(.roundedBorder)
+                    if let loadError { Text(loadError).foregroundStyle(.red) }
                     quickActions
                     recentSection
                 }
                 .padding()
             }
+            .task { await loadReports() }
+            .refreshable { await loadReports() }
             .background(Color(.systemGroupedBackground))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -66,6 +72,11 @@ struct HomeView: View {
         }
     }
 
+    private func loadReports() async {
+        do { reports = try await APIClient.shared.myItems(); loadError = nil }
+        catch { loadError = error.localizedDescription }
+    }
+
     // MARK: - Sections
 
     private var greeting: some View {
@@ -73,15 +84,7 @@ struct HomeView: View {
             Text("Hi \(firstName) 👋")
                 .font(.title.bold())
 
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark.seal.fill")
-                    .foregroundStyle(Theme.primary)
-                Text("\(itemsReturned.formatted())+ items returned through FoundIt")
-                    .font(.subheadline.weight(.medium))
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .background(Theme.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+
         }
     }
 
@@ -106,7 +109,7 @@ struct HomeView: View {
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Recent Founds")
+                Text("My Reports")
                     .font(.headline)
                 Spacer()
                 Button("View all", action: onViewAll)
@@ -114,12 +117,11 @@ struct HomeView: View {
                     .tint(Theme.primary)
             }
 
+            if reports.isEmpty { Text("No reports yet. Report a lost or found item to get started.").foregroundStyle(.secondary) }
             LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(recentFounds) { item in
-                    Button {
-                        onSelectItem(item)
-                    } label: {
-                        HomeItemCard(item: item)
+                ForEach(reports.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { item in
+                    NavigationLink { ReportDetail(item: item) } label: {
+                        VStack(alignment: .leading) { Text(item.title).font(.headline); Text(item.location ?? "").font(.caption); Text(item.type ?? "").font(.caption) }.frame(maxWidth: .infinity, alignment: .leading).padding()
                     }
                     .buttonStyle(.plain)
                 }
@@ -195,13 +197,16 @@ struct HomeItemCard: View {
 }
 
 struct HomeNotificationsSheet: View {
+    @State private var notifications: [AppNotification] = []
+    @State private var error: String?
     var body: some View {
         NavigationStack {
-            ContentUnavailableView("No new notifications",
-                                   systemImage: "bell.slash",
-                                   description: Text("We'll let you know when someone claims or matches an item."))
-                .navigationTitle("Notifications")
-                .navigationBarTitleDisplayMode(.inline)
+            List {
+                if let error { Text(error).foregroundStyle(.red) }
+                if notifications.isEmpty && error == nil { Text("No notifications") }
+                ForEach(notifications) { notification in Text(notification.text) }
+            }.navigationTitle("Notifications")
+            .task { do { notifications = try await APIClient.shared.notifications() } catch { self.error = error.localizedDescription } }
         }
     }
 }
