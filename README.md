@@ -31,11 +31,11 @@ In Xcode, pick an iPhone simulator at the top and press ▶ (`Cmd + R`).
 
 Use two accounts. To switch, go to **Profile → Log Out**.
 
-1. **Account A** taps **Found Something** and reports an item (for example, "Blue water bottle", category water_bottle, at "Olin Library", custody "keeping") with a photo.
-2. **Account B** taps **Lost Something** with the same title, category, and location, plus private details like "Bear sticker on the bottom". B's bell gets a red dot for the match. Open it and tap **This might be mine**.
-3. **Account A** opens the claim (bell or **Claims** tab), checks B's private details, and taps **Approve**, then **Message the owner**. The 📍 button sends a meeting spot.
+1. **Account A** taps **I found something** (on a new account it's on Home; after that it's under the green **+ Report** button) and reports an item, for example "Blue water bottle", category Water Bottle, at "Olin Library", custody "I'm keeping it", with a photo.
+2. **Account B** taps **I lost something** with the same title, category, and location, plus private details like "Bear sticker on the bottom". B's bell gets a green dot for the match. Open it and tap **This might be mine**.
+3. **Account A** opens the claim (bell, or **Profile → Claims**), checks B's private details, and taps **Approve**, then **Message the owner**. The 📍 button sends a meeting spot.
 4. **Account B** replies in **Chats**.
-5. A taps **Mark as returned to owner** on the found report, and B taps **I got it back** on the lost report.
+5. A taps **Mark as returned to owner** on the found report, and B taps **I got it back** on the lost report (both from the report's card on **Home**).
 
 ## Good to know
 
