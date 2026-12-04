@@ -21,7 +21,7 @@ struct MainTabView: View {
                 .tag(Tab.map)
 
             MessageView()
-                .tabItem { Label("Chats", systemImage: "bubble.left.and.text.bubble.right") }
+                .tabItem { Label("Chats", systemImage: "ellipsis.message") }
                 .badge(unreadChats)
                 .tag(Tab.chats)
 

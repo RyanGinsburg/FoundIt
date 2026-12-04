@@ -34,7 +34,7 @@ struct ReportDetail: View {
                     TypeBadge(item: item)
                     Badge(text: item.statusText, color: item.isActive ? Theme.textSecondary : Theme.primary)
                 }
-                LabeledContent("Category", value: item.category.replacingOccurrences(of: "_", with: " ").capitalized)
+                LabeledContent("Category", value: Labels.category(item.category))
                 LabeledContent(item.isLost ? "Lost at" : "Found at", value: item.location ?? "")
                 LabeledContent("Date", value: item.dateText)
                 if let custody = item.custodyText { LabeledContent("Where it is", value: custody) }

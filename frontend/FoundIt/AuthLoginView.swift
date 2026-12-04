@@ -77,7 +77,7 @@ struct LoginView: View {
             }
 
             labeledField("Email") {
-                TextField("you@cornell.edu", text: $email)
+                TextField("", text: $email, prompt: Text(verbatim: "you@cornell.edu").foregroundStyle(Theme.textSecondary))
                     .textContentType(.emailAddress)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)

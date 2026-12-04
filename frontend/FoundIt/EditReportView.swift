@@ -44,7 +44,7 @@ struct EditReportView: View {
                     TextField("Title", text: $title)
                     Picker("Category", selection: $category) {
                         ForEach(options?.categories ?? [item.category], id: \.self) {
-                            Text($0.replacingOccurrences(of: "_", with: " ").capitalized).tag($0)
+                            Text(Labels.category($0)).tag($0)
                         }
                     }
                     TextField("Description", text: $description, axis: .vertical)
@@ -65,7 +65,7 @@ struct EditReportView: View {
                 if !item.isLost {
                     Section {
                         Picker("Custody", selection: $custody) {
-                            ForEach(options?.custodyTypes ?? [custody], id: \.self) { Text(custodyLabel($0)).tag($0) }
+                            ForEach(options?.custodyTypes ?? [custody], id: \.self) { Text(Labels.custody($0)).tag($0) }
                         }
                         if custody == "desk" {
                             Picker("Desk", selection: $desk) {
@@ -127,15 +127,6 @@ struct EditReportView: View {
 
     private func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func custodyLabel(_ type: String) -> String {
-        switch type {
-        case "keeping": return "I'm keeping it"
-        case "desk": return "Dropped at a desk"
-        case "left": return "Left where I found it"
-        default: return type
-        }
     }
 
     /// Only the fields that changed, so nothing else is touched on the server.

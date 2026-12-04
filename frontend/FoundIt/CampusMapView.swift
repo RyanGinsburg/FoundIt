@@ -12,7 +12,7 @@ struct CampusMapView: View {
     @State private var selected: MKMapItem?
     @State private var searching = false
     @State private var position: MapCameraPosition = .region(MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 42.4534, longitude: -76.4735),
+        center: CLLocationCoordinate2D(latitude: 42.4470, longitude: -76.4835),   // central campus
         latitudinalMeters: 1800, longitudinalMeters: 1800))
     @State private var error: String?
 

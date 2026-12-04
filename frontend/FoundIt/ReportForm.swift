@@ -26,7 +26,7 @@ struct ReportForm: View {
                 Section("Item") {
                     TextField("Title", text: $title)
                     Picker("Category", selection: $category) {
-                        ForEach(options?.categories ?? ["other"], id: \.self) { Text($0).tag($0) }
+                        ForEach(options?.categories ?? ["other"], id: \.self) { Text(Labels.category($0)).tag($0) }
                     }
                     TextField("Description", text: $description, axis: .vertical)
                     TextField("Location", text: $location)
@@ -40,7 +40,7 @@ struct ReportForm: View {
                 } else {
                     Section("Pickup") {
                         Picker("Custody", selection: $custody) {
-                            ForEach(options?.custodyTypes ?? ["keeping"], id: \.self) { Text($0).tag($0) }
+                            ForEach(options?.custodyTypes ?? ["keeping"], id: \.self) { Text(Labels.custody($0)).tag($0) }
                         }
                         if custody == "desk" {
                             Picker("Desk", selection: $desk) {

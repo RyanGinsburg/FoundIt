@@ -80,6 +80,23 @@ extension Claim {
     }
 }
 
+/// Display names for the server's picker values.
+enum Labels {
+    /// "water_bottle" -> "Water Bottle"
+    static func category(_ value: String) -> String {
+        value.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    static func custody(_ value: String) -> String {
+        switch value {
+        case "keeping": return "I'm keeping it"
+        case "desk": return "Dropped at a desk"
+        case "left": return "Left where I found it"
+        default: return value
+        }
+    }
+}
+
 /// Server timestamps look like "2026-11-22T20:15:03Z".
 enum APITime {
     private static let parser = ISO8601DateFormatter()
