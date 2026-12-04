@@ -119,8 +119,17 @@ These are app settings, not official Cornell policy:
 
 ## Running
 
+From the repo root:
+
 ```
-pip install -r requirements.txt
-python app.py              # runs on port 8000
-python -m unittest test_app -v
+./backend/run.sh           # sets up venv on the first run, then starts on port 8000
+```
+
+Or by hand, from `backend/`:
+
+```
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt
+venv/bin/python app.py                     # runs on port 8000
+venv/bin/python -m unittest test_app -v    # tests
 ```
