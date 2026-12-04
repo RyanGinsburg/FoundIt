@@ -1,111 +1,81 @@
 import SwiftUI
 
+/// The Profile tab: name, email, report counts, and Log Out.
 struct AccountView: View {
     @Environment(AuthManager.self) private var auth
     @State private var user: User?
-    @State private var items: [Item] = []
     @State private var error: String?
+    @State private var editingName = false
+    @State private var newName = ""
+
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Label(user?.name ?? auth.userName, systemImage: "person.circle")
-                        .font(.title2)
-                    Text(user?.email ?? "")
-                }
-               
-                Section {
-                    HStack {
-                        VStack(spacing: 6) {
-                            Text("\(items.filter { $0.type == "lost" }.count)")
-                                .font(.title.bold())
-                                .foregroundStyle(Theme.primary)
-
-                            Text("Lost")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        Divider()
-
-                        VStack(spacing: 6) {
-                            Text("\(items.filter { $0.type == "found" }.count)")
-                                .font(.title.bold())
-                                .foregroundStyle(Theme.primary)
-
-                            Text("Found")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        Divider()
-
-                        VStack(spacing: 6) {
-                            Text("\(items.filter { $0.status == "returned" }.count)")
-                                .font(.title.bold())
-                                .foregroundStyle(Theme.primary)
-
-                            Text("Returned")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .padding(.vertical, 12)
-                }
-
-                Section {
-                    if items.isEmpty {
-                        Text("No reports yet.")
-                            .foregroundStyle(.secondary)
-                    }
-
-                    ForEach(items) { item in
-                        NavigationLink {
-                            ReportDetail(item: item)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.title)
-                                        .font(.headline)
-
-                                    Text((item.type ?? "Unknown").capitalized + " Item")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                Spacer()
-
-                                Text((item.status ?? "").capitalized)
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.primary)
+                    HStack(spacing: 14) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 52))
+                            .foregroundStyle(Theme.primary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(user?.name ?? auth.userName).font(.title2.bold())
+                            if let email = user?.email {
+                                Text(email).foregroundStyle(.secondary)
                             }
-                            .padding(.vertical, 8)
                         }
                     }
-                } header: {
-                    Text("Your Reports")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .textCase(nil)
+                    .padding(.vertical, 4)
+                    Button("Edit name") {
+                        newName = user?.name ?? auth.userName
+                        editingName = true
+                    }
+                }
+
+                Section("My reports") {
+                    LabeledContent("Lost", value: count(user?.lostCount))
+                    LabeledContent("Found", value: count(user?.foundCount))
+                    LabeledContent("Returned or recovered", value: count(user?.returnedCount))
                 }
 
                 if let error { Text(error).foregroundStyle(.red) }
-                NavigationLink("Claims") { ClaimsView() }
-                Button("Log Out", role: .destructive) { auth.logOut() }
+
+                Section {
+                    Button("Log Out", role: .destructive) { auth.logOut() }
+                }
             }
             .navigationTitle("Profile")
             .task { await load() }
             .refreshable { await load() }
+            .alert("Your name", isPresented: $editingName) {
+                TextField("Name", text: $newName)
+                Button("Save") { Task { await saveName() } }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
+
+    private func count(_ value: Int?) -> String {
+        value.map(String.init) ?? "–"
+    }
+
     private func load() async {
         do {
             user = try await APIClient.shared.me()
-            items = try await APIClient.shared.myItems()
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func saveName() async {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != user?.name else { return }
+        do {
+            let updated = try await APIClient.shared.updateName(name)
+            user = updated
+            auth.updateUser(updated)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
