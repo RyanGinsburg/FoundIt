@@ -72,16 +72,13 @@ struct ReportForm: View {
         busy = true
         defer { busy = false }
         do {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd"
             if saved == nil {
-                saved = try await APIClient.shared.createItem(NewItem(title: title, description: description, category: category, location: location, itemDate: formatter.string(from: date), type: lost ? "lost" : "found", privateDetails: lost ? details : nil, custodyType: lost ? nil : custody, deskLocation: !lost && custody == "desk" ? desk : nil))
+                saved = try await APIClient.shared.createItem(NewItem(title: title, description: description, category: category, location: location, itemDate: APIDate.string(from: date), type: lost ? "lost" : "found", privateDetails: lost ? details : nil, custodyType: lost ? nil : custody, deskLocation: !lost && custody == "desk" ? desk : nil))
             }
             if let saved {
                 for photo in photos.dropFirst(uploaded) {
-                    guard let data = try await photo.loadTransferable(type: Data.self), let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.75) else { throw APIError(message: "Unable to read photo") }
-                    _ = try await APIClient.shared.uploadPhoto(itemID: saved.id, jpegData: jpeg)
+                    guard let data = try await photo.loadTransferable(type: Data.self) else { throw APIError(message: "Unable to read photo") }
+                    _ = try await APIClient.shared.uploadPhoto(itemID: saved.id, imageData: data)
                     uploaded += 1
                 }
             }

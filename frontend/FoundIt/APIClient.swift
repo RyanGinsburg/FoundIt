@@ -65,16 +65,54 @@ final class APIClient {
     }
 
     private func send<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (data, _) = try await URLSession.shared.data(for: req)
-        let envelope = try decoder.decode(Envelope<T>.self, from: data)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+        // A 401 on a request that sent a token means the login expired (or the
+        // database was reset). Login's own 401 ("Incorrect email or password")
+        // sends no token, so it falls through and shows the server's message.
+        if status == 401, req.value(forHTTPHeaderField: "Authorization") != nil {
+            token = nil
+            NotificationCenter.default.post(name: .sessionExpired, object: nil)
+            throw APIError(message: "Your session expired. Please log in again.")
+        }
+
+        let envelope: Envelope<T>
+        do {
+            envelope = try decoder.decode(Envelope<T>.self, from: data)
+        } catch {
+            #if DEBUG
+            print("Couldn't decode \(req.httpMethod ?? "") \(req.url?.path ?? ""):", error)
+            #endif
+            throw APIError(message: status >= 500 ? "Server error (\(status))" : "Unexpected server response")
+        }
         if envelope.success, let value = envelope.data {
             return value
         }
         throw APIError(message: envelope.error ?? "Something went wrong")
     }
 
-    /// Uploads a JPEG to an item (multipart/form-data, field name "photo").
-    func uploadPhoto(itemID: Int, jpegData: Data) async throws -> Photo {
+    /// Shrinks a photo so its longest side is at most 1600 px and re-encodes it
+    /// as JPEG. Full-size iPhone photos can be over the server's 5 MB limit.
+    static func jpegForUpload(_ imageData: Data) -> Data? {
+        guard let image = UIImage(data: imageData) else { return nil }
+        let maxSide: CGFloat = 1600
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return resized.jpegData(compressionQuality: 0.7)
+    }
+
+    /// Uploads a photo to an item (multipart/form-data, field name "photo").
+    /// Pass the raw picker data: it's resized and converted to JPEG here.
+    func uploadPhoto(itemID: Int, imageData: Data) async throws -> Photo {
+        guard let jpegData = Self.jpegForUpload(imageData) else {
+            throw APIError(message: "Unable to read photo")
+        }
         let boundary = UUID().uuidString
         var req = makeRequest("POST", "/api/items/\(itemID)/photos/")
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -105,6 +143,9 @@ struct User: Codable, Identifiable, Hashable {
     let id: Int
     let name: String
     let email: String?          // only on your own account
+    let lostCount: Int?         // these three are only on your own account
+    let foundCount: Int?
+    let returnedCount: Int?
 }
 
 struct AuthResponse: Codable {
@@ -132,6 +173,7 @@ struct Item: Codable, Identifiable, Hashable {
     let custodyType: String?    // "keeping", "desk", "left" (found items)
     let deskLocation: String?
     let createdAt: String?
+    let returnedAt: String?
     let photos: [Photo]?
     let user: User?
 }
@@ -212,7 +254,36 @@ struct NewItem: Encodable {
     var deskLocation: String? = nil     // only when custodyType == "desk"
 }
 
-private struct Empty: Codable {}
+/// Body for editing a report. Only the non-nil fields are sent, so the server
+/// only changes what the user edited. private_details can never be edited.
+struct ItemUpdate: Encodable {
+    var title: String? = nil
+    var description: String? = nil
+    var category: String? = nil
+    var location: String? = nil
+    var itemDate: String? = nil
+    var custodyType: String? = nil
+    var deskLocation: String? = nil
+}
+
+/// The server's date format for item_date: "2026-11-19".
+enum APIDate {
+    static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func string(from date: Date) -> String { formatter.string(from: date) }
+    static func date(from string: String?) -> Date? { string.flatMap(formatter.date(from:)) }
+}
+
+extension Notification.Name {
+    /// Posted when the server rejects the saved login token.
+    static let sessionExpired = Notification.Name("sessionExpired")
+}
 
 // MARK: - Endpoints
 
@@ -244,8 +315,34 @@ extension APIClient {
         try await request("GET", "/api/users/me/items/")
     }
 
+    func updateName(_ name: String) async throws -> User {
+        try await request("PATCH", "/api/users/me/", body: ["name": name])
+    }
+
     func createItem(_ item: NewItem) async throws -> Item {
         try await request("POST", "/api/items/", body: item)
+    }
+
+    func getItem(id: Int) async throws -> Item {
+        try await request("GET", "/api/items/\(id)/")
+    }
+
+    func updateItem(id: Int, _ changes: ItemUpdate) async throws -> Item {
+        try await request("PATCH", "/api/items/\(id)/", body: changes)
+    }
+
+    /// Also deletes the report's photos, matches, and (for found items) its claims and chats.
+    func deleteItem(id: Int) async throws {
+        let _: Item = try await request("DELETE", "/api/items/\(id)/")
+    }
+
+    /// Found report: handed back to the owner. Lost report: the owner got it back.
+    func markReturned(id: Int) async throws -> Item {
+        try await request("POST", "/api/items/\(id)/return/")
+    }
+
+    func deletePhoto(itemID: Int, photoID: Int) async throws {
+        let _: Photo = try await request("DELETE", "/api/items/\(itemID)/photos/\(photoID)/")
     }
 
     func matches(lostItemID: Int) async throws -> [Match] {
@@ -265,8 +362,22 @@ extension APIClient {
         try await request("GET", "/api/claims/received/")
     }
 
+    /// Claims on one of my found items.
+    func itemClaims(itemID: Int) async throws -> [Claim] {
+        try await request("GET", "/api/items/\(itemID)/claims/")
+    }
+
+    func getClaim(id: Int) async throws -> Claim {
+        try await request("GET", "/api/claims/\(id)/")
+    }
+
     func reviewClaim(id: Int, approve: Bool) async throws -> Claim {
         try await request("PATCH", "/api/claims/\(id)/", body: ["status": approve ? "approved" : "declined"])
+    }
+
+    /// Only works while the claim is pending or self_pickup.
+    func withdrawClaim(id: Int) async throws -> Claim {
+        try await request("DELETE", "/api/claims/\(id)/")
     }
 
     func conversations() async throws -> [Conversation] {
@@ -281,8 +392,16 @@ extension APIClient {
         try await request("POST", "/api/conversations/\(conversationID)/messages/", body: ["content": content])
     }
 
-    func notifications() async throws -> [AppNotification] {
-        try await request("GET", "/api/notifications/")
+    func notifications(unreadOnly: Bool = false) async throws -> [AppNotification] {
+        try await request("GET", unreadOnly ? "/api/notifications/?unread=true" : "/api/notifications/")
+    }
+
+    func markNotificationRead(id: Int) async throws {
+        let _: AppNotification = try await request("POST", "/api/notifications/\(id)/read/")
+    }
+
+    func markAllNotificationsRead() async throws {
+        let _: [String: String] = try await request("POST", "/api/notifications/read-all/")
     }
 
     func options() async throws -> Options {
